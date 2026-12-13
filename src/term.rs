@@ -297,10 +297,15 @@ pub fn live(decode: bool, interval: Duration, pretty: bool, graph: bool) {
     *settings().lock().unwrap_or_else(|e| e.into_inner()) = (decode, interval, pretty, graph);
     let (lock, wake) = run();
     if let Some(r) = lock.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        if r.pretty != pretty || r.graph_enabled != graph {
+            if let Some(rows) = r.rows.take() { clear_rows(rows); }
+            r.rows = (pretty && progress_enabled()).then(|| make_rows(graph));
+        }
         r.decode = decode;
         r.interval = interval;
         r.pretty = pretty;
         r.graph_enabled = graph;
+        r.dirty = true;
     }
     wake.notify_all();
     if !pretty || progress_enabled() {

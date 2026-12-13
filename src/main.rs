@@ -15,6 +15,9 @@ use serde_json::json;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::{collections::BTreeMap, net::{TcpListener, TcpStream}, sync::atomic::Ordering::Relaxed, path::{Path, PathBuf}, time::{Duration, Instant, SystemTime}};
 
+mod model_profiles;
+use model_profiles::ModelProfiles;
+
 #[derive(Parser)]
 #[command(name = "rustingstrata", version, about = "Rust inference engine for Qwen3.5/3.6-family GGUF models")]
 struct Cli {
@@ -861,6 +864,28 @@ impl Engine {
         }
         if a == (None, None) { self.aux.remove(model); } else { self.aux.insert(model.to_path_buf(), a); }
         Ok(())
+    }
+
+    fn profile_defaults(&self, idle: Option<Duration>) -> serde_json::Value {
+        let (k, v) = effective_kv(&self.kv, self.k.as_deref(), self.v.as_deref()).unwrap_or_default();
+        json!({
+            "ctx": self.ctx, "kv": if k == v { k } else { format!("{k}-{v}") }, "cache_ram": self.cache_ram,
+            "vram_margin": self.margin_given().then(|| self.vram_margin.join(",")), "mtp": self.mtp,
+            "chunk": match self.chunk { Some(ChunkArg::Dynamic) => json!("dynamic"), Some(ChunkArg::Fixed(n)) => json!(n), None => json!(null) },
+            "parallel": self.parallel, "device": self.device.iter().map(usize::to_string).collect::<Vec<_>>().join(","),
+            "auto_unload": idle.map_or(0, |d| d.as_secs()), "threads": self.threads.unwrap_or(0),
+            "mmproj": self.mmproj, "ple": std::env::var_os("STRATA_PLE").map(PathBuf::from),
+            "status_interval": self.status_interval.map(|d| format!("{}ms", d.as_millis())),
+            "pretty": self.pretty, "graph": self.graph,
+        })
+    }
+
+    fn with_profile(&self, options: &serde_json::Value, model: &Path) -> anyhow::Result<Self> {
+        let mut configured = self.with(options)?;
+        configured.status_options()?;
+        configured.set_aux(options, model)?;
+        profile_idle(options)?;
+        Ok(configured)
     }
 
     fn runner<'a>(&mut self, m: &'a Model<'a>, model: &Path) -> anyhow::Result<Runner<'a>> {
@@ -1914,8 +1939,8 @@ enum Cmd {
     Serve {
         #[arg(long)]
         model: Option<PathBuf>,
-        /// Folder of .gguf models the chat page offers [default: $XDG_DATA_HOME/rusting_strata/models,
-        /// %LOCALAPPDATA%\rusting_strata\models on Windows, else ~/.local/share/rusting_strata/models].
+        /// Override the folder saved in the chat page. Without a saved folder, use $XDG_DATA_HOME/rusting_strata/models,
+        /// %LOCALAPPDATA%\rusting_strata\models on Windows, else ~/.local/share/rusting_strata/models.
         #[arg(long)]
         models_dir: Option<PathBuf>,
         #[arg(long, default_value = "127.0.0.1:8080")]
@@ -2826,7 +2851,7 @@ fn run(cmd: Cmd) -> anyhow::Result<()> {
                 let name = p.file_name().map_or_else(|| p.to_string_lossy(), |n| n.to_string_lossy()).into_owned();
                 (name, p.clone(), std::fs::metadata(p).map_or(0, |m| m.len()))
             }).collect();
-            let found = serve::list_models(&models_dir.clone().unwrap_or_else(models_dir_default)).into_iter().chain(serve::cached_models());
+            let found = serve::list_models(&models_dir.clone().unwrap_or_else(models_dir_saved)).into_iter().chain(serve::cached_models());
             for m in found {
                 let p = m.1.canonicalize().unwrap_or_else(|_| m.1.clone());
                 if !models.iter().any(|x| x.1 == p) { models.push(m); }
@@ -3099,7 +3124,9 @@ fn run(cmd: Cmd) -> anyhow::Result<()> {
             let waiting = open_conns.clone();
             let stats = std::sync::Arc::new(std::sync::Mutex::new(serve::Stats::default()));
             let (st, a, k, allowed, t0) = (stats.clone(), addr.clone(), keys.clone(), allowed_hosts.clone(), Instant::now());
-            let (dir, extra) = (models_dir.unwrap_or_else(models_dir_default), std::sync::Arc::<std::sync::Mutex<Vec<PathBuf>>>::default());
+            let dir_locked = models_dir.is_some();
+            let dir = std::sync::Arc::new(std::sync::RwLock::new(models_dir.unwrap_or_else(models_dir_saved)));
+            let extra = std::sync::Arc::<std::sync::Mutex<Vec<PathBuf>>>::default();
             let offer = std::sync::Arc::new((dir.clone(), model.clone(), extra.clone()));
             let (per_key, held) = (host.max_per_key, serve::Open::default());
             let stop = on_sigterm();
@@ -3273,6 +3300,12 @@ fn run(cmd: Cmd) -> anyhow::Result<()> {
                             oc.fetch_sub(1, Relaxed);
                             return;
                         }
+                        Ok(r) if r.method == "GET" && r.path == "/i18n.js" && !no_webui && (k.read().unwrap().any() || serve::host_ok(&r.host, &a, &allowed)) => {
+                            let b = include_str!("web/i18n.js");
+                            let _ = write!(&c, "HTTP/1.1 200 OK\r\nContent-Type: application/javascript; charset=utf-8\r\nCache-Control: no-cache\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}", b.len());
+                            oc.fetch_sub(1, Relaxed);
+                            return;
+                        }
                         // The KaTeX files of the page (math in replies), under /katex/ with the same checks as the page.
                         // The files never change with the server running, so the browser may keep them.
                         Ok(r) if r.method == "GET" && (k.read().unwrap().any() || serve::host_ok(&r.host, &a, &allowed))
@@ -3301,7 +3334,7 @@ fn run(cmd: Cmd) -> anyhow::Result<()> {
                             // ponytail: the folders are read for every list; cache the names if a client polls hard.
                             if who.as_ref().is_some_and(|w| w.admin) {
                                 let mut seen: Vec<String> = m.into_iter().chain([file]).collect();
-                                for (_, p, _) in offered(&offer.0, offer.1.as_ref(), &offer.2.lock().unwrap()) {
+                                for (_, p, _) in offered(&offer.0.read().unwrap(), offer.1.as_ref(), &offer.2.lock().unwrap()) {
                                     let id = stem(&p);
                                     if !seen.contains(&id) { data.push(json!({"id": id, "object": "model", "created": created, "owned_by": "strata"})); seen.push(id); }
                                 }
@@ -3345,16 +3378,22 @@ fn run(cmd: Cmd) -> anyhow::Result<()> {
                     let _ = tx.send((c, q, i, hold));
                 });
             });
-            let s = Serving { rx: rx.into(), waiting, stop, addr, allowed_hosts, keys, usage, max_tokens: host.max_tokens.unwrap_or(usize::MAX), dir, model: model.clone(), extra,
-                dl: Default::default(), stats, opts: Default::default(), idle: host.auto_unload.map(Duration::from_secs).into(), asleep: Default::default(), parked: Default::default(), alias: host.alias,
+            let mut session_idle = host.auto_unload.map(Duration::from_secs);
+            let s = Serving { rx: rx.into(), waiting, stop, addr, allowed_hosts, keys, usage, max_tokens: host.max_tokens.unwrap_or(usize::MAX), dir, dir_locked, model: model.clone(), extra,
+                dl: Default::default(), stats, opts: Default::default(), idle: session_idle.into(), asleep: Default::default(), parked: Default::default(), alias: host.alias,
+                base: engine.clone(), profile_defaults: engine.profile_defaults(session_idle), profiles: read_model_profiles().into(),
                 slot_dir: host.slot_save_path };
             // The model to load next and the /api/load request waiting for the outcome (none for --model).
             let mut next = model.map(|p| (p, None));
             // `--ple` (`start` put it here) or the user's own `STRATA_PLE`: the table of a model the page chose none for.
             let ple0 = std::env::var_os("STRATA_PLE");
+            let devices0 = std::env::var_os("STRATA_DS_DEVICES");
+            let ctx0 = rusting_strata::CTX.load(Relaxed);
+            let mut session_ctx_set = false;
+            let mut session_devices_set = false;
             // `--threads`, which sizes rayon's global pool: the page's `threads` 0 takes it back.
             let threads0 = engine.threads;
-            say!("listening on {} (models folder: {})", term::hl(&url), s.dir.display());
+            say!("listening on {} (models folder: {})", term::hl(&url), s.dir.read().unwrap().display());
             // Chats wait while a model loads; the page shows at once.
             if open { open_browser(&url); }
             loop {
@@ -3372,51 +3411,73 @@ fn run(cmd: Cmd) -> anyhow::Result<()> {
                         _ => return Ok(()),
                     },
                 };
-                // The page's load options stay for later loads; a load that fails takes the old ones back.
-                let (old, old_ctx, old_ds_devices) = (engine.clone(), rusting_strata::CTX.load(Relaxed), std::env::var_os("STRATA_DS_DEVICES"));
+                // Request options keep their existing session behavior. Persisted settings are applied to a
+                // separate Engine for this model so they cannot leak to the next load.
                 let o = s.opts.lock().unwrap().take();
-                if !o.is_null() {
-                    engine = engine.with(&o)?;
-                    if o["threads"] == 0 { engine.threads = threads0; }
-                    // The models outside the main engine read their limit here (`ctx_limit`).
-                    if !o["ctx"].is_null() { rusting_strata::CTX.store(engine.ctx, Relaxed); }
-                    if !o["device"].is_null() {
-                        // SAFETY: between loads, before the next model opens its GPUs.
-                        unsafe { std::env::set_var("STRATA_DS_DEVICES", engine.device.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(",")) }
+                let options = s.profiles.lock().unwrap().resolve(&p, &o);
+                let mut session = engine.with_profile(&o, &p).unwrap_or_else(|_| engine.clone());
+                if o["threads"] == 0 { session.threads = threads0; }
+                let (old_ctx, old_idle, old_devices, old_ple) = (rusting_strata::CTX.load(Relaxed),
+                    *s.idle.lock().unwrap(), std::env::var_os("STRATA_DS_DEVICES"), std::env::var_os("STRATA_PLE"));
+                let mut loaded_ctx = engine.ctx;
+                let run = (|| {
+                    let mut configured = session.with_profile(&options, &p)?;
+                    if options["threads"] == 0 { configured.threads = threads0; }
+                    let (interval, pretty, graph) = configured.status_options()?;
+                    term::live(true, interval, pretty, graph);
+                    loaded_ctx = configured.ctx;
+                    *s.idle.lock().unwrap() = profile_idle(&options)?.unwrap_or(session_idle);
+                    let ctx_set = session_ctx_set || !options["ctx"].is_null();
+                    rusting_strata::CTX.store(if ctx_set { configured.ctx } else { ctx0 }, Relaxed);
+                    let device_set = session_devices_set || !options["device"].is_null();
+                    let devices = device_set.then(|| configured.device.iter().map(usize::to_string).collect::<Vec<_>>().join(","));
+                    // SAFETY: between model loads, as with the original load-time environment switches.
+                    match devices.as_deref().map(std::ffi::OsStr::new).or(devices0.as_deref()) {
+                        Some(v) => unsafe { std::env::set_var("STRATA_DS_DEVICES", v) },
+                        None => unsafe { std::env::remove_var("STRATA_DS_DEVICES") },
                     }
-                    // `runner` also sets it, and calibrate runs before `runner`.
+                    match configured.aux.get(&p).and_then(|a| a.1.as_deref()).map(Path::as_os_str).or(ple0.as_deref()) {
+                        Some(v) => unsafe { std::env::set_var("STRATA_PLE", v) },
+                        None => unsafe { std::env::remove_var("STRATA_PLE") },
+                    }
+                    set_kv_env_for(&configured.kv, configured.k.as_deref(), configured.v.as_deref())?;
+                    if o["calibrate"] == true && configured.gpu {
+                        (configured.chunk, configured.mtp) = (None, None);
+                        s.stats.lock().unwrap().unload(Some(s.name(&p)));
+                        let margins = if configured.margin_given() { vram_margins(&configured.margin_spec(), &configured.device)? } else { vec![] };
+                        let _ = split_arg(configured.split.as_deref(), configured.device.len())?;
+                        if configured.split.is_some() {
+                            say!("note: --split is ignored by calibrate; measurements use the free-VRAM split");
+                        }
+                        calibrate(&p, &configured, &margins)?;
+                    }
+                    match configured.threads.filter(|_| configured.threads != threads0) {
+                        Some(n) => rayon::ThreadPoolBuilder::new().num_threads(n).thread_name(|i| format!("strata-cpu-{i}"))
+                            .stack_size(8 << 20).build()?.install(|| serve_model(&p, configured, &s, &mut w)),
+                        None => serve_model(&p, configured, &s, &mut w),
+                    }
+                })();
+                if run.is_ok() {
+                    engine = session;
+                    session_idle = profile_idle(&o)?.unwrap_or(session_idle);
+                    session_ctx_set |= !o["ctx"].is_null();
+                    session_devices_set |= !o["device"].is_null();
+                } else {
+                    rusting_strata::CTX.store(old_ctx, Relaxed);
+                    *s.idle.lock().unwrap() = old_idle;
+                    // SAFETY: the attempted runner has been dropped.
+                    for (key, value) in [("STRATA_DS_DEVICES", old_devices), ("STRATA_PLE", old_ple)] {
+                        match value {
+                            Some(v) => unsafe { std::env::set_var(key, v) },
+                            None => unsafe { std::env::remove_var(key) },
+                        }
+                    }
                     set_kv_env_for(&engine.kv, engine.k.as_deref(), engine.v.as_deref())?;
+                    let _ = engine.own_margin();
+                    let _ = engine.vision_gpu();
                 }
-                // The n-gram table the page chose for this model, else `--ple`. `Gguf::open` and calibrate's runs read it.
-                let aux = engine.set_aux(&o, &p);
-                // SAFETY: as `set_kv_env_for` above, between loads.
-                match engine.aux.get(&p).and_then(|a| a.1.as_ref()).map(|p| p.as_os_str()).or(ple0.as_deref()) {
-                    Some(v) => unsafe { std::env::set_var("STRATA_PLE", v) },
-                    None => unsafe { std::env::remove_var("STRATA_PLE") },
-                }
-                // The page's calibrate button: measure with no model loaded, then load with the measured chunk and MTP
-                // (they replace `--chunk`/`--mtp` and the page's earlier values).
-                let cal = if let Err(e) = aux { Err(e) } else if o["calibrate"] == true && engine.gpu {
-                    (engine.chunk, engine.mtp) = (None, None);
-                    set_kv_env_for(&engine.kv, engine.k.as_deref(), engine.v.as_deref())?;
-                    s.stats.lock().unwrap().unload(Some(s.name(&p)));
-                    // A margin the page never set stays unset in the measurements too.
-                    vram_margins(&engine.margin_spec(), &engine.device)
-                        .map(|mb| if engine.margin_given() { mb } else { vec![] })
-                        .and_then(|mb| {
-                            let _ = split_arg(engine.split.as_deref(), engine.device.len())?;
-                            if engine.split.is_some() {
-                                say!("note: --split is ignored by calibrate; measurements use the free-VRAM split");
-                            }
-                            calibrate(&p, &engine, &mb)
-                        })
-                } else { Ok(()) };
-                // The page's CPU threads: the load runs in a pool of its own, as rayon's global pool is built once.
-                let run = cal.and_then(|()| match engine.threads.filter(|_| engine.threads != threads0) {
-                    Some(n) => rayon::ThreadPoolBuilder::new().num_threads(n).thread_name(|i| format!("strata-cpu-{i}"))
-                        .stack_size(8 << 20).build()?.install(|| serve_model(&p, engine.clone(), &s, &mut w)),
-                    None => serve_model(&p, engine.clone(), &s, &mut w),
-                });
+                let (interval, pretty, graph) = engine.status_options()?;
+                term::live(true, interval, pretty, graph);
                 match run {
                     Ok(Next::Load(p, w)) => next = Some((p, Some(w))),
                     // A chat request named another model. This one comes back with the next chat if that load fails.
@@ -3425,11 +3486,11 @@ fn run(cmd: Cmd) -> anyhow::Result<()> {
                     // loads it again.
                     Ok(Next::Idle) => {
                         say!("unloaded {} after {} s without a chat request", p.display(), s.idle.lock().unwrap().map_or(0, |d| d.as_secs()));
-                        s.sleep(p, engine.ctx);
+                        s.sleep(p, loaded_ctx);
                     }
                     Ok(Next::Unload(w)) => {
                         let name = s.name(&p);
-                        s.sleep(p, engine.ctx);
+                        s.sleep(p, loaded_ctx);
                         say!("unloaded {name} on request");
                         send_unload_reply(w, Some(&name));
                     }
@@ -3448,16 +3509,6 @@ fn run(cmd: Cmd) -> anyhow::Result<()> {
                     }
                     Err(e) if w.is_none() => return Err(e),
                     Err(e) => {
-                        engine = old;
-                        rusting_strata::CTX.store(old_ctx, Relaxed);
-                        // SAFETY: between loads, after the failed load attempt has dropped.
-                        match old_ds_devices {
-                            Some(v) => unsafe { std::env::set_var("STRATA_DS_DEVICES", v) },
-                            None => unsafe { std::env::remove_var("STRATA_DS_DEVICES") },
-                        }
-                        set_kv_env_for(&engine.kv, engine.k.as_deref(), engine.v.as_deref())?;
-                        let _ = engine.own_margin();
-                        let _ = engine.vision_gpu();
                         s.stats.lock().unwrap().unload(None);
                         say!("loading {}: {e:#}", p.display());
                         let b = json!({"error": {"message": format!("{e:#}"), "type": "server_error"}}).to_string();
@@ -4979,18 +5030,21 @@ struct Serving {
     keys: std::sync::Arc<std::sync::RwLock<serve::Keys>>,
     usage: Option<std::sync::Mutex<std::fs::File>>,
     max_tokens: usize,
-    dir: PathBuf,
+    dir: std::sync::Arc<std::sync::RwLock<PathBuf>>,
+    dir_locked: bool,
     /// The --model, offered beside the models folder.
     /// `--alias`.
     alias: Option<String>,
     model: Option<PathBuf>,
     /// GGUF files outside the models folder that `/api/load` was given as `path`, offered until the server stops.
     extra: std::sync::Arc<std::sync::Mutex<Vec<PathBuf>>>,
-    /// The Hugging Face download running on its own thread, or the last one.
-    dl: std::sync::Arc<std::sync::Mutex<hf::Progress>>,
+    dl: std::sync::Mutex<hf::Downloads>,
     stats: std::sync::Arc<std::sync::Mutex<serve::Stats>>,
     /// Load options of the last /api/load (`Engine::with`), applied before the next model loads.
     opts: std::sync::Mutex<serde_json::Value>,
+    base: Engine,
+    profile_defaults: serde_json::Value,
+    profiles: std::sync::Mutex<ModelProfiles>,
     /// `--auto-unload` (or the page's load option): the model is freed after this long without a chat request.
     idle: std::sync::Mutex<Option<Duration>>,
     /// The model `--auto-unload` freed (while another loads for a chat request: the model to go back to if that load
@@ -5085,7 +5139,13 @@ impl Serving {
     fn stopped(&self) -> bool { self.stop.load(Relaxed) && self.waiting.load(Relaxed) == 0 }
     /// The model's name in `/v1/models` and the replies: `--alias`, else the file name without `.gguf`.
     fn name(&self, p: &Path) -> String { self.alias.clone().unwrap_or_else(|| stem(p)) }
-    fn models(&self) -> Vec<(String, PathBuf, u64)> { offered(&self.dir, self.model.as_ref(), &self.extra.lock().unwrap()) }
+    fn models(&self, active: Option<&PathBuf>) -> Vec<(String, PathBuf, u64)> {
+        let mut models = offered(&self.dir.read().unwrap(), self.model.as_ref(), &self.extra.lock().unwrap());
+        for path in active.into_iter().chain(self.asleep.lock().unwrap().as_ref()) {
+            add_offered(&mut models, path);
+        }
+        models
+    }
     /// The model a chat request names when it is not `loaded` and the server offers it (by file name, as
     /// `/v1/models` lists it, or by its name in the page's list): the server loads it for the request, as the page's
     /// model switch does. Only an admin key may (customer keys may not load models), and a name that no offered
@@ -5101,7 +5161,7 @@ impl Serving {
         let named = |p: &Path| want == stem(p) || p.file_stem().and_then(|n| n.to_str()) == Some(want.as_str());
         if loaded.is_some_and(|p| want == self.name(p) || named(p)) { return None; }
         // ponytail: two files with one name in different folders: the first of the list is meant.
-        self.models().into_iter().find(|(id, p, _)| named(p) || want == *id).map(|m| m.1).filter(|p| Some(p.as_path()) != loaded)
+        self.models(None).into_iter().find(|(id, p, _)| named(p) || want == *id).map(|m| m.1).filter(|p| Some(p.as_path()) != loaded)
     }
 
     /// Adds a GGUF file from anywhere on this computer to the list (`/api/load` with `path`). Only the file's
@@ -5545,10 +5605,14 @@ fn model_name(file: &str) -> String {
 fn offered(dir: &Path, model: Option<&PathBuf>, extra: &[PathBuf]) -> Vec<(String, PathBuf, u64)> {
     let mut v = serve::list_models(dir);
     for m in serve::cached_models() { if !v.iter().any(|x| x.1 == m.1) { v.push(m); } }
-    for p in model.into_iter().chain(extra) {
-        if !v.iter().any(|x| &x.1 == p) { v.push((p.display().to_string(), p.clone(), std::fs::metadata(p).map_or(0, |m| m.len()))); }
-    }
+    for p in model.into_iter().chain(extra) { add_offered(&mut v, p); }
     v
+}
+
+fn add_offered(models: &mut Vec<(String, PathBuf, u64)>, p: &Path) {
+    if !models.iter().any(|x| x.1 == p) {
+        models.push((p.display().to_string(), p.to_path_buf(), std::fs::metadata(p).map_or(0, |m| m.len())));
+    }
 }
 
 fn serve_model(model: &Path, mut engine: Engine, s: &Serving, w: &mut Option<TcpStream>) -> anyhow::Result<Next> {
@@ -5689,6 +5753,57 @@ fn models_dir_default() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share"))
         .join("rusting_strata").join("models")
 }
+
+fn models_dir_file() -> PathBuf { models_dir_default().with_file_name("models-dir.json") }
+
+fn models_dir_saved() -> PathBuf {
+    let file = models_dir_file();
+    let saved = std::fs::read(&file).and_then(|bytes| serde_json::from_slice::<PathBuf>(&bytes).map_err(std::io::Error::other));
+    match saved {
+        Ok(path) if path.is_absolute() => return path,
+        Ok(_) => say!("ignoring {}: expected an absolute models folder", file.display()),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => say!("could not read {}: {e}", file.display()),
+        Err(_) => {}
+    }
+    models_dir_default()
+}
+
+fn save_models_dir(dir: &Path) -> anyhow::Result<()> {
+    write_model_setting(&models_dir_file(), dir)
+}
+
+fn write_model_setting(file: &Path, value: &(impl serde::Serialize + ?Sized)) -> anyhow::Result<()> {
+    if let Some(parent) = file.parent() { std::fs::create_dir_all(parent)?; }
+    let tmp = file.with_extension(format!("{}.tmp", std::process::id()));
+    let result = std::fs::write(&tmp, serde_json::to_vec(value)?).and_then(|_| std::fs::rename(&tmp, file));
+    if result.is_err() { let _ = std::fs::remove_file(&tmp); }
+    result.with_context(|| format!("save {}", file.display()))
+}
+
+fn model_profiles_file() -> PathBuf { models_dir_default().with_file_name("model-profiles.json") }
+
+fn read_model_profiles() -> ModelProfiles {
+    let file = model_profiles_file();
+    let result = std::fs::read(&file).and_then(|bytes| serde_json::from_slice(&bytes).map_err(std::io::Error::other));
+    match result {
+        Ok(profiles) => profiles,
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound { say!("could not read {}: {e}", file.display()); }
+            ModelProfiles::default()
+        }
+    }
+}
+
+/// None inherits the server timeout; Some(None) explicitly disables it.
+fn profile_idle(options: &serde_json::Value) -> anyhow::Result<Option<Option<Duration>>> {
+    let value = &options["auto_unload"];
+    if value.is_null() { return Ok(None); }
+    let seconds = value.as_u64().context("auto_unload must be a whole number of seconds (0: never)")?;
+    Ok(Some((seconds > 0).then(|| Duration::from_secs(seconds))))
+}
+
+const PROFILE_OPTIONS: &[&str] = &["ctx", "kv", "cache_ram", "vram_margin", "mtp", "chunk", "parallel", "device",
+    "auto_unload", "threads", "mmproj", "ple", "status_interval", "pretty", "graph"];
 
 fn open_browser(url: &str) {
     #[cfg(windows)]
@@ -5873,10 +5988,11 @@ fn handle(mut w: TcpStream, q: anyhow::Result<serve::Request>, l: Option<&mut Lo
             // Keep the remembered model selected, and tell the page whether it is actually asleep.
             let asleep = s.asleep.lock().unwrap().clone();
             let efforts = s.stats.lock().unwrap().efforts.clone();
-            let models: Vec<_> = s.models().into_iter().map(|(id, p, n)| {
+            let profiles = s.profiles.lock().unwrap();
+            let models: Vec<_> = s.models(l.as_ref().map(|l| &l.path)).into_iter().map(|(id, p, n)| {
                 let unloaded = asleep.as_ref() == Some(&p);
                 json!({"id": id, "bytes": n, "image": e.mmproj_for(&p).is_some(),
-                    "loaded": l.as_ref().is_some_and(|l| l.path == p) || unloaded, "unloaded": unloaded})
+                    "loaded": l.as_ref().is_some_and(|l| l.path == p) || unloaded, "unloaded": unloaded, "profile": profiles.get(&p)})
             }).collect();
             // The values in effect: with a model loaded, `chunk` and `mtp` include its calibration.
             let dynamic_on = match l.as_ref().map(|l| &l.r) {
@@ -5900,28 +6016,88 @@ fn handle(mut w: TcpStream, q: anyhow::Result<serve::Request>, l: Option<&mut Lo
                 "mmproj_used":l.as_ref().and_then(|l| e.mmproj_for(&l.path)).map(|p| p.display().to_string()),
                 // false: a GPU model with no calibration file (the page offers to calibrate it).
                 "calibrated": l.as_ref().filter(|l| e.gpu && !matches!(l.r, Runner::Own(_))).map(|l| calibration_path(&l.path, &s.stats.lock().unwrap().backend, &e.device).exists())});
-            send(&mut w, "200 OK", json!({"dir": s.dir, "models": models, "options": options, "reasoning_effort": efforts}))
+            send(&mut w, "200 OK", json!({"dir": *s.dir.read().unwrap(), "dir_locked": s.dir_locked, "models": models, "options": options,
+                "profile_defaults": s.profile_defaults, "profile_common": profiles.common, "reasoning_effort": efforts}))
+        }
+        ("POST", "/api/models/profile") => {
+            let error = |w: &mut TcpStream, status, message| send(w, status, json!({"error": {"message": message}}));
+            let v: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            let Some(options) = v["options"].as_object() else {
+                return error(&mut w, "400 Bad Request", "Load options must be an object.".to_string());
+            };
+            if let Some(key) = options.keys().find(|k| !PROFILE_OPTIONS.contains(&k.as_str())) {
+                return error(&mut w, "400 Bad Request", format!("Unknown load option: {key}"));
+            }
+            let model = if v["model"].is_null() { None } else {
+                let id = v["model"].as_str().unwrap_or_default();
+                let Some((_, path, _)) = s.models(l.as_ref().map(|l| &l.path)).into_iter().find(|(name, _, _)| name == id) else {
+                    return error(&mut w, "404 Not Found", format!("Model not found: {id}"));
+                };
+                Some(path)
+            };
+            let options = options.iter().filter(|(_, value)| !value.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect();
+            let mut profiles = s.profiles.lock().unwrap();
+            let mut updated = profiles.clone();
+            updated.set(model.as_deref(), options);
+            let validate = |path: &Path| s.base.with_profile(&updated.resolve(path, &serde_json::Value::Null), path);
+            let validation = if let Some(path) = &model { validate(path).map(|_| ()) } else {
+                validate(Path::new("")).and_then(|_| updated.models.keys().try_for_each(|path| {
+                    validate(path).map(|_| ()).with_context(|| format!("profile for {}", path.display()))
+                }))
+            };
+            if let Err(e) = validation {
+                return error(&mut w, "400 Bad Request", format!("{e:#}"));
+            }
+            if let Err(e) = write_model_setting(&model_profiles_file(), &updated) {
+                return error(&mut w, "500 Internal Server Error", format!("{e:#}"));
+            }
+            *profiles = updated;
+            send(&mut w, "200 OK", json!({"saved": true}))
+        }
+        ("POST", "/api/models/dir") => {
+            let error = |w: &mut TcpStream, status, message| send(w, status, json!({"error": {"message": message}}));
+            if s.dir_locked {
+                return error(&mut w, "409 Conflict", "The models folder is set by --models-dir.".to_string());
+            }
+            let v: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            let dir = Path::new(v["dir"].as_str().unwrap_or_default().trim());
+            if !dir.is_absolute() {
+                return error(&mut w, "400 Bad Request", "Enter an absolute path to a folder on the server.".to_string());
+            }
+            let dir = match std::path::absolute(dir).and_then(|path| std::fs::read_dir(&path).map(|_| path)) {
+                Ok(path) => path,
+                Err(e) => return error(&mut w, "400 Bad Request", format!("Cannot open {}: {e}", dir.display())),
+            };
+            let download = s.dl.lock().unwrap();
+            if download.running() {
+                return error(&mut w, "409 Conflict", "Finish or cancel the current download before changing the folder.".to_string());
+            }
+            let mut active = s.dir.write().unwrap();
+            if let Err(e) = save_models_dir(&dir) {
+                return error(&mut w, "500 Internal Server Error", format!("{e:#}"));
+            }
+            *active = dir;
+            send(&mut w, "200 OK", json!({"dir": *active}))
         }
         // Answered once the model has loaded (or failed to).
         ("POST", "/api/load") => {
             let v = serde_json::from_slice::<serde_json::Value>(&body).unwrap_or_default();
             let id = v["model"].as_str().unwrap_or_default();
-            if let Err(err) = e.with(&v["options"]).and_then(|mut e| e.set_aux(&v["options"], Path::new(""))) { return send(&mut w, "400 Bad Request", json!({"error": {"message": format!("{err:#}"), "type": "invalid_request_error"}})); }
-            // `--auto-unload` belongs to the server, not to a model: seconds, 0 for never.
-            let idle = &v["options"]["auto_unload"];
-            if !idle.is_null() && idle.as_u64().is_none() { return send(&mut w, "400 Bad Request", json!({"error": {"message": "auto_unload must be a whole number of seconds (0: never)", "type": "invalid_request_error"}})); }
             // `path` names a file outside the models folder; it joins the list.
             let path = v["path"].as_str().map(PathBuf::from);
             if let Some(p) = &path && let Err(err) = s.add(p) { return send(&mut w, "400 Bad Request", json!({"error": {"message": format!("{err:#}"), "type": "invalid_request_error"}})); }
-            match s.models().into_iter().find(|m| path.as_ref().map_or(m.0 == id, |p| &m.1 == p)) {
+            match s.models(l.as_ref().map(|l| &l.path)).into_iter().find(|m| path.as_ref().map_or(m.0 == id, |p| &m.1 == p)) {
                 Some((_, p, _)) => {
+                    let options = s.profiles.lock().unwrap().resolve(&p, &v["options"]);
+                    if let Err(err) = s.base.with_profile(&options, &p) {
+                        return send(&mut w, "400 Bad Request", json!({"error": {"message": format!("{err:#}"), "type": "invalid_request_error"}}));
+                    }
                     // `calibrate: true` measures the model first; it travels with the options to the load loop.
                     let mut o = v["options"].clone();
                     if v["calibrate"] == true { if !o.is_object() { o = json!({}); } o["calibrate"] = true.into(); }
-                    if let Some(n) = idle.as_u64() { *s.idle.lock().unwrap() = (n > 0).then(|| Duration::from_secs(n)); }
                     *s.opts.lock().unwrap() = o; *next = Some(Action::Load(p, w)); Ok(())
                 }
-                None => send(&mut w, "404 Not Found", json!({"error": {"message": format!("no model {id:?} in {}", s.dir.display()), "type": "not_found"}})),
+                None => send(&mut w, "404 Not Found", json!({"error": {"message": format!("no model {id:?} in {}", s.dir.read().unwrap().display()), "type": "not_found"}})),
             }
         }
         // The normal model thread owns the transition. Its caller answers only after the runner is dropped.
@@ -5938,10 +6114,33 @@ fn handle(mut w: TcpStream, q: anyhow::Result<serve::Request>, l: Option<&mut Lo
             *next = Some(Action::Unload(w));
             Ok(())
         }
+        ("POST", "/api/hf/search") => {
+            let v: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            let query = v["query"].as_str().unwrap_or_default().trim();
+            if query.len() > 200 {
+                return send(&mut w, "400 Bad Request", json!({"error": {"message": "model names must be at most 200 bytes", "type": "invalid_request_error"}}));
+            }
+            let sort = match v["sort"].as_str() {
+                Some("updated") => "lastModified",
+                Some("likes") => "likes",
+                _ => "downloads",
+            };
+            match hf::search(query, sort) {
+                Ok(models) => send(&mut w, "200 OK", json!({"repos": models.iter().map(hf::Repo::id).collect::<Vec<_>>(), "models": models})),
+                Err(err) => send(&mut w, "502 Bad Gateway", json!({"error": {"message": format!("{err:#}"), "type": "server_error"}})),
+            }
+        }
         ("POST", "/api/hf/files") => {
             let repo = serde_json::from_slice::<serde_json::Value>(&body).ok().and_then(|v| v["repo"].as_str().map(String::from)).unwrap_or_default();
             match hf::list(&repo) {
-                Ok(f) => send(&mut w, "200 OK", json!({"files": f.into_iter().map(|(f, n)| json!({"file": f, "bytes": n})).collect::<Vec<_>>()})),
+                Ok((model, f)) => send(&mut w, "200 OK", json!({"model": model, "files": f.into_iter().map(|(f, n)| json!({"file": f, "bytes": n})).collect::<Vec<_>>()})),
+                Err(err) => send(&mut w, "502 Bad Gateway", json!({"error": {"message": format!("{err:#}"), "type": "server_error"}})),
+            }
+        }
+        ("POST", "/api/hf/readme") => {
+            let v: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            match hf::readme(v["repo"].as_str().unwrap_or_default()) {
+                Ok(text) => send(&mut w, "200 OK", json!({"text": text})),
                 Err(err) => send(&mut w, "502 Bad Gateway", json!({"error": {"message": format!("{err:#}"), "type": "server_error"}})),
             }
         }
@@ -5989,24 +6188,30 @@ fn handle(mut w: TcpStream, q: anyhow::Result<serve::Request>, l: Option<&mut Lo
             };
             match res { Ok(v) => send(&mut w, "200 OK", v), Err(err) => bad(&mut w, format!("{err:#}")) }
         }
-        ("GET", "/api/download") => send(&mut w, "200 OK", json!(*s.dl.lock().unwrap())),
-        ("POST", "/api/download/cancel") => { s.dl.lock().unwrap().cancel = true; send(&mut w, "200 OK", json!(*s.dl.lock().unwrap())) }
-        // Runs on its own thread so chats go on meanwhile; the page polls GET /api/download.
+        ("GET", "/api/download") => send(&mut w, "200 OK", json!(s.dl.lock().unwrap().latest())),
+        ("GET", "/api/downloads") => send(&mut w, "200 OK", json!({"downloads": s.dl.lock().unwrap().list()})),
+        ("POST", "/api/download/pause" | "/api/download/resume" | "/api/download/cancel") => {
+            let body: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            let downloads = s.dl.lock().unwrap();
+            let action = route.rsplit('/').next().unwrap();
+            let id = body["id"].as_u64().unwrap_or_else(|| downloads.latest().id);
+            match downloads.change(id, action) {
+                Ok(p) => send(&mut w, "200 OK", json!(p)),
+                Err(message) => send(&mut w, "409 Conflict", json!({"error": {"message": message, "type": "conflict"}})),
+            }
+        }
         ("POST", "/api/download") => {
             let v: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
-            let (repo, file) = (v["repo"].as_str().unwrap_or_default().to_string(), v["file"].as_str().unwrap_or_default().to_string());
-            let mut g = s.dl.lock().unwrap();
-            if g.running { drop(g); return send(&mut w, "409 Conflict", json!({"error": {"message": "a download is already running", "type": "conflict"}})); }
-            *g = hf::Progress { repo: repo.clone(), file: file.clone(), running: true, ..Default::default() };
-            drop(g);
-            let (dl, dir) = (s.dl.clone(), s.dir.clone());
-            std::thread::spawn(move || {
-                let r = hf::download(&repo, &file, &dir, &dl);
-                if let Err(e) = &r { say!("download {repo} {file}: {e:#}"); } else { say!("downloaded {repo} {file}"); }
-                let mut g = dl.lock().unwrap();
-                (g.running, g.error) = (false, r.err().map(|e| format!("{e:#}")));
-            });
-            send(&mut w, "202 Accepted", json!(*s.dl.lock().unwrap()))
+            let (repo, file) = (v["repo"].as_str().unwrap_or_default(), v["file"].as_str().unwrap_or_default());
+            if !hf::valid_repo(repo) || hf::local_name(file).is_none() {
+                return send(&mut w, "400 Bad Request", json!({"error": {"message": "choose a GGUF file from a Hugging Face repository"}}));
+            }
+            let mut downloads = s.dl.lock().unwrap();
+            if downloads.running() {
+                return send(&mut w, "409 Conflict", json!({"error": {"message": "another download is already running", "type": "conflict"}}));
+            }
+            let dir = s.dir.read().unwrap().clone();
+            send(&mut w, "202 Accepted", json!(downloads.start(repo, file, dir)))
         }
         // llama.cpp's tokenizer endpoints.
         ("POST", p @ ("/tokenize" | "/detokenize")) => {

@@ -7,6 +7,7 @@
 <title>RustingStrata</title>
 <link rel="stylesheet" href="/katex/katex.min.css">
 <script src="/katex/katex.min.js"></script>
+<script src="/i18n.js"></script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath d='M40 28H164L212 76V120L172 160H128L220 228H160L84 158V228H40ZM84 72V116H150L168 98V90L150 72Z' fill='%23ef925e' fill-rule='evenodd'/%3E%3Cpath d='M108 28H140V72H108Z' fill='%23f5eee3'/%3E%3C/svg%3E">
 <style>
 :root {
@@ -114,8 +115,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .item:hover button, .item:focus-within button { opacity: 1; }
 /* Hidden actions give their room to the title until hover or focus (keyboard focus still reaches them). */
 @media (hover: hover) and (min-width: 761px) { .item:not(:hover):not(:focus-within) button { width: 0; padding: 0; border-width: 0; overflow: hidden; } }
-.foot { padding: 8px 10px 10px; border-top: 1px solid var(--line); display: flex; }
-.foot button { flex: 1; justify-content: flex-start; }
+.foot { padding: 8px 10px 10px; border-top: 1px solid var(--line); display: grid; gap: 5px; }
+.foot button { min-width: 0; justify-content: flex-start; }
+#downloads-count { margin-left: auto; color: var(--accent); }
 
 /* Projects: a bordered block in the chat list, and the page of one project */
 #projs { margin: 10px 10px 0; border: 1px solid var(--line); background: var(--bg); }
@@ -473,6 +475,23 @@ dialog::backdrop { background: rgba(0, 0, 0, .5); }
 dialog[open]::backdrop { animation: fade var(--mid) var(--ease); }
 dialog header { display: flex; align-items: center; gap: 2px; padding: 6px 8px 0 12px; border-bottom: 1px solid var(--line); }
 dialog header .ghost { margin-left: auto; padding: 4px; }
+#dlg { width: min(940px, calc(100vw - 32px)); }
+#dlg > header { padding: 8px 14px; }
+#dlg > header h2 { margin: 0; font-size: 15px; }
+.settings-layout { display: grid; grid-template-columns: minmax(148px, 22%) minmax(0, 1fr); min-height: min(420px, 65dvh); }
+.settings-nav { padding: 8px; border-right: 1px solid var(--line); background: var(--sunk); }
+.settings-nav button { display: flex; width: 100%; justify-content: flex-start; text-align: left; background: transparent; border-color: transparent; white-space: normal; }
+.settings-nav button[aria-selected=true] { border-left-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.settings-layout > .tab { max-height: min(71dvh, 680px); min-width: 0; }
+.profile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(166px, 1fr)); gap: 12px; }
+.profile-group { margin: 12px 0; padding: 10px 12px 12px; border: 1px solid var(--line); min-width: 0; }
+.profile-group legend { padding: 0 6px; font-size: 12px; color: var(--accent); }
+.profile-grid > div { min-width: 0; }
+.profile-grid input:not([type=checkbox]), .profile-grid select, #profile-target { width: 100%; }
+.profile-grid input:disabled { opacity: .7; }
+.profile-grid label.profile-override { display: flex; gap: 6px; align-items: center; margin: 5px 0 0; }
+.profile-actions { flex-wrap: wrap; margin-top: 12px; }
+#enote:empty { display: none; }
 .tab { padding: 16px; max-height: 74vh; overflow-y: auto; animation: fade var(--mid) var(--ease); }
 .tab label, #run label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
 .tab label:first-child { margin-top: 0; }
@@ -489,6 +508,54 @@ progress { width: 100%; height: 6px; accent-color: var(--accent); margin-top: 10
 #local { margin-top: 6px; display: flex; flex-direction: column; gap: 3px; }
 #local > div { display: flex; align-items: center; gap: 12px; padding: 5px 8px; background: var(--bg); border: 1px solid var(--line); transition: border-color var(--fast); }
 #local > div:hover { border-color: var(--accent); }
+#dir:empty, #dlnote:empty { display: none; }
+#models-library { display: flex; align-items: end; gap: 12px; }
+#model-folder { flex: 1; min-width: 0; }
+#hf[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+#hf { width: min(1120px, calc(100vw - 32px)); height: min(760px, calc(100dvh - 32px)); max-height: none; overflow: hidden; }
+#hf > header { padding: 9px 14px; }
+#hf > header h2 { margin: 0; font-size: 15px; }
+.hf-layout { display: grid; grid-template-columns: minmax(280px, 36%) minmax(0, 1fr); min-height: 0; }
+.hf-sidebar { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; border-right: 1px solid var(--line); background: var(--sunk); }
+.hf-controls { padding: 14px; border-bottom: 1px solid var(--line); }
+.hf-sort { justify-content: space-between; align-items: center; gap: 8px; margin-top: 9px; color: var(--muted); font-size: 12px; }
+.hf-sort select { flex: none; max-width: 52%; }
+.hf-sort .bad { color: var(--bad); }
+#hfresults, .hf-detail { min-height: 0; overflow: auto; }
+#hfresults { padding: 4px 8px; }
+#hfresults button { display: grid; width: 100%; gap: 3px; justify-content: stretch; text-align: left; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--line); border-left: 2px solid transparent; background: transparent; }
+#hfresults button:hover, #hfresults button[aria-pressed=true] { border-left-color: var(--accent); background: var(--accent-soft); }
+.hf-name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hf-result-meta, .hf-detail-meta { display: flex; flex-wrap: wrap; column-gap: 12px; color: var(--muted); font-size: 12px; }
+.hf-result-meta { justify-content: space-between; }
+.hf-detail { padding: 20px; }
+.hf-detail h3 { margin: 0 0 8px; font-size: 17px; overflow-wrap: anywhere; }
+.hf-detail h4 { margin: 0 0 9px; font-size: 13px; }
+.hf-detail a { color: var(--accent); }
+.hf-download { margin: 16px 0; padding: 12px; border: 1px solid var(--line); background: var(--raised); }
+.hf-download > p { overflow-wrap: anywhere; }
+#hfreadme { display: block; width: 100%; height: 360px; border: 1px solid var(--line); background: var(--raised); }
+#hf-progress { padding: 6px 14px 10px; border-top: 1px solid var(--line); }
+#hf-progress:has(#dlnote:empty) { display: none; }
+#hf > header #hf-downloads { margin-left: auto; }
+#hf > header .ghost { margin-left: 4px; }
+#download-list { display: grid; gap: 8px; }
+.download-item { border: 1px solid var(--line); padding: 10px; background: var(--raised); min-width: 0; overflow-wrap: anywhere; }
+.download-item header { padding: 0; gap: 8px; justify-content: space-between; align-items: baseline; border: 0; }
+.download-item .row { flex-wrap: wrap; margin-top: 8px; }
+.download-item progress { margin-top: 5px; }
+#dl-title { font-size: 15px; margin: 0; }
+@media (max-width: 650px) {
+  .settings-layout { grid-template-columns: minmax(0, 1fr); }
+  .settings-nav { display: flex; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line); }
+  .settings-nav button { width: auto; }
+  .settings-layout > .tab { max-height: 65dvh; }
+  #models-library { flex-wrap: wrap; }
+  #model-folder { flex-basis: 100%; }
+  .hf-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 40%) minmax(0, 1fr); }
+  .hf-sidebar { border-right: 0; border-bottom: 1px solid var(--line); }
+  .hf-controls, .hf-detail { padding: 10px; }
+}
 #selftest { position: fixed; left: 0; bottom: 0; margin: 0; padding: 6px 10px; background: var(--surface); border: 1px solid var(--line); z-index: 9; }
 
 @media (max-width: 760px) {
@@ -523,6 +590,8 @@ progress { width: 100%; height: 6px; accent-color: var(--accent); margin-top: 10
   <input id="find" type="search" placeholder="search chats" aria-label="Search chats">
   <div id="list"></div>
   <div class="foot">
+    <button id="open-downloads" type="button" data-ic="down">downloads<span id="downloads-count"></span></button>
+    <button id="side-hf" type="button" data-ic="search">Hugging Face models</button>
     <button id="settings" type="button" data-ic="sliders">settings</button>
   </div>
 </nav>
@@ -690,58 +759,75 @@ progress { width: 100%; height: 6px; accent-color: var(--accent); margin-top: 10
 </aside>
 
 <dialog id="dlg" aria-label="Settings">
-  <header role="tablist">
-    <button role="tab" data-tab="models" aria-selected="true" type="button">models</button>
-    <button role="tab" data-tab="chatset" aria-selected="false" type="button">chat</button>
-    <button role="tab" data-tab="conn" aria-selected="false" type="button">connection and data</button>
+  <header>
+    <h2>Settings</h2>
     <button class="ghost" id="close" type="button" aria-label="Close"><svg class="icon" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </header>
+  <div class="settings-layout">
+  <nav class="settings-nav" role="tablist" aria-label="Settings">
+    <button role="tab" data-tab="models" aria-controls="tab-models" aria-selected="true" type="button">models</button>
+    <button role="tab" data-tab="profiles" aria-controls="tab-profiles" aria-selected="false" type="button">load profiles</button>
+    <button role="tab" data-tab="chatset" aria-controls="tab-chatset" aria-selected="false" type="button">chat</button>
+    <button role="tab" data-tab="general" aria-controls="tab-general" aria-selected="false" type="button">general</button>
+    <button role="tab" data-tab="conn" aria-controls="tab-conn" aria-selected="false" type="button">connection and data</button>
+  </nav>
   <div class="tab" id="tab-models">
-    <label for="repo">Download from Hugging Face: repo name or link</label>
-    <div class="row">
-      <input id="repo" placeholder="unsloth/Qwen3-4B-Instruct-2507-GGUF" autocomplete="off">
-      <button id="lookup" type="button" data-ic="search">show files</button>
+    <div id="models-library">
+      <form id="model-folder">
+        <label for="models-dir">Models folder on the server</label>
+        <div class="row">
+          <input id="models-dir" placeholder="Full path to an existing folder" aria-describedby="dir" autocomplete="off" spellcheck="false" required>
+          <button id="save-dir" type="submit" disabled>save folder</button>
+        </div>
+      </form>
+      <button id="browse-hf" type="button" data-ic="search">find on Hugging Face</button>
     </div>
-    <div class="row" id="pick" hidden style="margin-top:8px">
-      <select id="files" aria-label="File"></select>
-      <button id="get" class="primary" type="button" data-ic="down">download</button>
-    </div>
-    <div id="dl" hidden><progress id="bar" max="1" value="0"></progress></div>
-    <div class="row"><p class="note" id="dlnote" style="flex:1"></p><button id="cancel" class="danger" type="button" hidden style="margin-top:8px" data-ic="x">cancel</button></div>
+    <p class="note" id="dir" role="status"></p>
     <label>Models on this computer</label>
     <div id="local"></div>
-    <p class="note" id="dir"></p>
     <label for="path">Load a .gguf file from another folder: its full path on the server</label>
     <div class="row">
       <input id="path" list="paths" placeholder="/path/to/model.gguf" autocomplete="off" spellcheck="false">
       <datalist id="paths"></datalist>
       <button id="open" type="button">load</button>
     </div>
-    <label>Load options</label>
-    <div class="row" style="gap:20px">
-      <div><label for="ectx">context <output id="ectx-o"></output></label><input id="ectx" type="range" min="1024" max="262144" step="1024" value="4096"></div>
-      <div><label for="emtp">MTP drafts <output id="emtp-o"></output></label><input id="emtp" type="range" min="0" max="8" step="1" value="0"></div>
-    </div>
-    <div class="row">
-      <div><label for="ekv">KV cache format</label><select id="ekv"><option value="f16">f16 (default)</option><option value="q8">q8 (half the memory)</option><option value="q4">q4 (quarter the memory)</option><option value="q2">q2 (5.3x smaller, 512k-1M ctx)</option></select></div>
-      <div><label for="ecache">chat cache in RAM, MB</label><input id="ecache" type="number" min="0" step="256"></div>
-    </div>
-    <div class="row">
+  </div>
+  <div class="tab" id="tab-profiles" hidden>
+    <label for="profile-target">Load profile</label>
+    <select id="profile-target"><option value="">Common defaults</option></select>
+    <p class="note" id="profile-hint"></p>
+    <form id="profile-form">
+    <fieldset class="profile-group"><legend>Context and memory</legend><div class="profile-grid">
+      <div><label for="ectx">context</label><input id="ectx" type="number" min="256" max="1048576" step="1"></div>
+      <div><label for="ekv">KV cache format</label><input id="ekv" list="ekv-formats" autocomplete="off" spellcheck="false"><datalist id="ekv-formats"><option value="f16"><option value="q8"><option value="q4"><option value="q2"><option value="turbo4"><option value="turbo3"><option value="turbo2"></datalist></div>
+      <div><label for="ecache">chat cache in RAM, MB</label><input id="ecache" type="number" min="0" max="1048576" step="1"></div>
+      <div><label for="eunload">auto unload, seconds (0: never)</label><input id="eunload" type="number" min="0" step="1"></div>
+    </div></fieldset>
+    <fieldset class="profile-group"><legend>CPU and GPU</legend><div class="profile-grid">
       <div><label for="emargin">VRAM left free, MB</label><input id="emargin" type="text" placeholder="512 or 512,256" autocomplete="off" spellcheck="false"></div>
-      <div><label for="echunk">prefill chunk, tokens</label><input id="echunk" type="number" min="0" step="256"></div>
+      <div><label for="echunk">prefill chunk, tokens</label><input id="echunk" placeholder="dynamic or a token count" autocomplete="off" spellcheck="false"></div>
+      <div><label for="emtp">MTP drafts</label><input id="emtp" type="number" min="0" max="8" step="1"></div>
       <div><label for="ethreads">CPU threads (0: default)</label><input id="ethreads" type="number" min="0" max="1024" step="1"></div>
-    </div>
-    <div class="row">
       <div><label for="eparallel">parallel slots</label><input id="eparallel" type="number" min="1" max="255" step="1"></div>
       <div><label for="edevice">GPUs (such as 0 or 0,1)</label><input id="edevice" type="text" inputmode="numeric"></div>
-      <div><label for="eunload">auto unload, seconds (0: never)</label><input id="eunload" type="number" min="0" step="60"></div>
-    </div>
-    <div class="row">
+    </div></fieldset>
+    <fieldset class="profile-group"><legend>Model files</legend><div class="profile-grid">
       <div><label for="emmproj">image projector (mmproj): full path, or none</label><input id="emmproj" placeholder="next to the model" autocomplete="off" spellcheck="false"></div>
       <div><label for="eple">n-gram table (PLE): full path</label><input id="eple" placeholder="next to the model" autocomplete="off" spellcheck="false"></div>
+    </div></fieldset>
+    <fieldset class="profile-group"><legend>Diagnostics</legend><div class="profile-grid">
+      <div><label for="einterval">Status interval</label><input id="einterval" placeholder="500ms or 2s"></div>
+      <div><label for="epretty">Terminal status panel</label><select id="epretty"><option value="true">on</option><option value="false">off</option></select></div>
+      <div><label for="egraph">Terminal speed graph</label><select id="egraph"><option value="true">on</option><option value="false">off</option></select></div>
+    </div></fieldset>
+    <div class="row profile-actions">
+      <button id="esave" class="primary" type="submit" data-ic="check">save profile</button>
+      <button id="eapply" type="submit">save and load</button>
+      <button id="ereset" type="button">inherit all</button>
     </div>
+    <p class="note" id="enote" role="status"></p>
+    </form>
     <div class="row" id="ecal" hidden style="margin-top:8px;align-items:center"><p class="note" style="flex:1">This model is not calibrated on this computer. Calibration measures the best prefill chunk and MTP drafts once (a few minutes) and later loads use them.</p><button id="ecalb" class="primary" type="button">calibrate</button></div>
-    <div class="row" style="margin-top:8px;align-items:center"><p class="note" id="enote" style="flex:1">Changes apply when a model loads and stay until the server restarts.</p><button id="eapply" class="primary" type="button" data-ic="check">apply and reload</button></div>
   </div>
   <div class="tab" id="tab-chatset" hidden>
     <div class="srv">
@@ -778,6 +864,10 @@ progress { width: 100%; height: 6px; accent-color: var(--accent); margin-top: 10
       </div>
     </div>
   </div>
+  <div class="tab" id="tab-general" hidden>
+    <label for="language">Interface language</label>
+    <select id="language"><option value="en">English</option><option value="ru">Русский</option></select>
+  </div>
   <div class="tab" id="tab-conn" hidden>
     <label for="tint">color theme</label>
     <select id="tint"><option value="auto">follow the model</option><option value="green">green</option><option value="purple">purple</option><option value="blue">blue</option><option value="gray">gray</option><option value="gemma">multicolor</option></select>
@@ -794,6 +884,69 @@ progress { width: 100%; height: 6px; accent-color: var(--accent); margin-top: 10
     </div>
     <p class="note" id="datanote"></p>
   </div>
+  </div>
+</dialog>
+<dialog id="hf" aria-labelledby="hf-title">
+  <header>
+    <h2 id="hf-title">Hugging Face models</h2>
+    <button id="hf-downloads" class="act" type="button" data-ic="down">downloads</button>
+    <button id="hfclose" class="ghost" type="button" aria-label="Close model search" data-ic="x"></button>
+  </header>
+  <div class="hf-layout">
+    <section class="hf-sidebar" aria-label="Search models">
+      <div class="hf-controls">
+        <form class="row" id="hfsearch">
+          <input id="repo" type="search" aria-label="Model name, repository ID or link" placeholder="Name, repo ID or link" autocomplete="off" spellcheck="false">
+          <button id="lookup" type="submit" data-ic="search">search</button>
+        </form>
+        <div class="row hf-sort">
+          <span id="hfnote" role="status"></span>
+          <select id="hfsort" aria-label="Sort results">
+            <option value="downloads">Most downloaded</option>
+            <option value="updated">Recently updated</option>
+            <option value="likes">Most liked</option>
+          </select>
+        </div>
+      </div>
+      <div id="hfresults" aria-label="Model results"></div>
+    </section>
+    <section class="hf-detail" aria-label="Model details">
+      <p class="note" id="hfempty">Select a repository to see its GGUF files.</p>
+      <div id="hfrepo" hidden>
+        <h3 id="hfname"></h3>
+        <div class="hf-detail-meta">
+          <a id="hflink" target="_blank" rel="noopener noreferrer">Open on Hugging Face ↗</a>
+          <span id="hfmeta"></span>
+        </div>
+        <div class="hf-download">
+          <h4>Download GGUF</h4>
+          <div class="row" id="pick" hidden>
+            <select id="files" aria-label="GGUF file"></select>
+            <button id="get" class="primary" type="button" data-ic="down">download</button>
+          </div>
+          <p class="note" id="hffilenote" role="status"></p>
+          <p class="note" id="hfdest"></p>
+        </div>
+        <h4>Model card</h4>
+        <p class="note" id="hfcardnote" role="status"></p>
+        <iframe id="hfreadme" title="Model card preview" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" hidden></iframe>
+      </div>
+    </section>
+  </div>
+  <footer id="hf-progress">
+    <p class="note" id="dlnote" role="status"></p>
+  </footer>
+</dialog>
+<dialog id="downloads" aria-labelledby="dl-title">
+  <header>
+    <h2 id="dl-title">Model downloads</h2>
+    <button id="dlclose" class="ghost" type="button" aria-label="Close downloads" data-ic="x"></button>
+  </header>
+  <div class="tab">
+    <p class="note">Downloads continue when you close this window.</p>
+    <div id="download-list"></div>
+    <p class="note" id="download-error" role="status"></p>
+  </div>
 </dialog>
 
 <script>
@@ -802,17 +955,22 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('strata.' + k); return v === null ? d : v; } catch { return d; } },
   set(k, v) { try { localStorage.setItem('strata.' + k, v); return true; } catch { return false; } },
 };
+let language = store.get('language', 'en') === 'ru' ? 'ru' : 'en';
+const tr = (message, args) => translate(language, message, args);
+const localize = bindStaticTranslations(document.body);
+localize(language);
+$('language').value = language;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 // A streamed reply keeps the chat at its bottom only while the reader is there: a scroll up stops the follow.
 let stick = true;
 document.getElementById('chat')?.addEventListener('scroll', e => { const c = e.target; stick = c.scrollHeight - c.scrollTop - c.clientHeight < 8; });
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
-const gb = n => n >= 2 ** 30 ? (n / 2 ** 30).toFixed(1) + ' GB' : (n / 2 ** 20).toFixed(0) + ' MB';
+const gb = n => n >= 2 ** 30 ? (n / 2 ** 30).toFixed(1) + ' ' + tr('GB') : (n / 2 ** 20).toFixed(0) + ' ' + tr('MB');
 const num = n => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1) + 'k' : String(Math.round(n));
-const secs = s => s < 1 ? Math.round(s * 1000) + ' ms' : s < 60 ? s.toFixed(1) + ' s' : Math.floor(s / 60) + ' min ' + Math.round(s % 60) + ' s';
-const ago = t => { const s = Date.now() / 1000 - t; return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + ' min ago' : Math.floor(s / 3600) + ' h ago'; };
+const secs = s => s < 1 ? Math.round(s * 1000) + ' ' + tr('ms') : s < 60 ? s.toFixed(1) + ' ' + tr('s') : Math.floor(s / 60) + ' ' + tr('min') + ' ' + Math.round(s % 60) + ' ' + tr('s');
+const ago = t => { const s = Date.now() / 1000 - t; return s < 60 ? tr('just now') : s < 3600 ? tr('{count} min ago', { count: Math.floor(s / 60) }) : tr('{count} h ago', { count: Math.floor(s / 3600) }); };
 const opt = (value, text) => { const o = document.createElement('option'); o.value = value; o.textContent = text; return o; };
-const dl = rows => rows.filter(r => r && r[1] != null && r[1] !== '').map(([k, v]) => `<dt>${esc(k)}</dt><dd title="${esc(v)}">${esc(v)}</dd>`).join('');
+const dl = rows => rows.filter(r => r && r[1] != null && r[1] !== '').map(([k, v]) => `<dt>${esc(tr(k))}</dt><dd title="${esc(v)}">${esc(v)}</dd>`).join('');
 
 // Settings kept in this browser.
 // Icons: 24 px grid, drawn with the text colour.
@@ -829,7 +987,7 @@ const IC = {
 };
 const ic = n => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
 for (const b of document.querySelectorAll('[data-ic]')) b.insertAdjacentHTML('afterbegin', ic(b.dataset.ic));
-const act = (icon, label, title) => { const b = el('button', 'act' + (label ? '' : ' only'), ic(icon) + esc(label)); b.type = 'button'; if (title) { b.title = title; b.setAttribute('aria-label', title); } return b; };
+const act = (icon, label, title) => { const b = el('button', 'act' + (label ? '' : ' only'), ic(icon) + esc(tr(label))); b.type = 'button'; if (title) { b.title = tr(title); b.setAttribute('aria-label', b.title); } return b; };
 
 // Themed stand-in for a <select>. The select stays, hidden, as the holder of the options and the value; `row` draws one
 // option. Options with an empty value are placeholders: shown on the button, not in the list. After setting the value
@@ -841,6 +999,7 @@ function drop(sel, row = o => esc(o.textContent)) {
   sel.hidden = true; sel.after(box); box.append(btn, list);
   const open = on => { list.hidden = !on; btn.setAttribute('aria-expanded', on); };
   sel.sync = () => {
+    if (sel.hasAttribute('aria-label')) btn.setAttribute('aria-label', sel.getAttribute('aria-label'));
     btn.innerHTML = `<span>${esc(sel.selectedOptions[0]?.textContent || '')}</span>${ic('chev')}`; btn.disabled = sel.disabled;
     list.replaceChildren(...[...sel.options].filter(o => o.value !== '').map(o => {
       const b = el('button', o.selected ? 'on' : '', row(o)); b.type = 'button'; b.setAttribute('role', 'option'); b.setAttribute('aria-selected', o.selected);
@@ -861,7 +1020,7 @@ function drop(sel, row = o => esc(o.textContent)) {
 document.addEventListener('click', e => { for (const l of document.querySelectorAll('.droplist:not([hidden])')) if (!l.parentElement.contains(e.target)) { l.hidden = true; l.previousSibling.setAttribute('aria-expanded', false); } });
 
 // Sliders show their value next to the label; top_p and top_k at 0 mean "not sent".
-const SHOW = { ectx: v => v + ' tokens', emtp: v => v || 'off', temp: v => v ? v.toFixed(2) : '0 (greedy)', topp: v => v ? v.toFixed(2) : 'server', topk: v => v || 'server' };
+const SHOW = { temp: v => v ? v.toFixed(2) : tr('0 (greedy)'), topp: v => v ? v.toFixed(2) : tr('server'), topk: v => v || tr('server') };
 const setv = (id, v) => { $(id).value = $(id).type === 'range' && v === '' ? 0 : v; if (SHOW[id]) $(id + '-o').textContent = SHOW[id](Number($(id).value)); };
 for (const id of ['system', 'temp', 'maxtok', 'topp', 'topk', 'seed', 'minp', 'pres', 'rep', 'stop', 'key']) { setv(id, store.get(id, $(id).value)); $(id).addEventListener('input', () => { store.set(id, $(id).value); setv(id, $(id).value); }); }
 if (['0', '1'].includes(store.get('think', 'off'))) store.set('think', store.get('think', 'off') === '1' ? 'high' : 'off');   // the old checkbox
@@ -873,7 +1032,7 @@ drop($('think'));
 function thinkOpts(levels) {
   if (!levels?.length) return;   // no model in memory (none, or one that was unloaded): the list stays as it is
   const v = levels, sel = store.get('think', 'off');
-  $('think').replaceChildren(...v.map(x => opt(x, x)));
+  $('think').replaceChildren(...v.map(x => opt(x, tr(x))));
   $('think').value = v.includes(sel) ? sel : v[0];   // a saved level the model does not have becomes its first
   store.set('think', $('think').value);
 }
@@ -889,7 +1048,7 @@ async function api(path, body, signal) {
   if (!r.ok) throw new Error(j.error?.message || r.statusText);
   return j;
 }
-const status = (t, bad) => { $('status').textContent = t; $('status').className = bad ? 'bad' : t.endsWith('…') ? 'work' : ''; };
+const status = (t, bad) => { $('status').textContent = tr(t); $('status').className = bad ? 'bad' : t.endsWith('…') ? 'work' : ''; };
 
 // MCP tools. The server runs them (GET /api/mcp, POST /api/mcp/call); which are on is kept in this browser.
 let mcp = { servers: [] };
@@ -911,9 +1070,11 @@ function toolset(servers = mcp.servers, off = mcpOff, sb = sbx) {
 function mcpShow() {
   const n = toolset().defs.length, any = sbx.ready || mcp.servers.some(s => (s.tools || []).length);
   $('toolsl').hidden = !any;
-  $('toolsn').textContent = n ? `tools ${n}` : 'tools';
+  $('toolsn').textContent = n ? tr('tools {count}', { count: n }) : tr('tools');
   const none = !mcp.error && !mcp.servers.length;
-  $('mcpnote').textContent = mcp.error ? mcp.error : none ? `No servers yet. Put a file like this at ${mcp.path || 'the --mcp path'} and press the button below.` : `Servers come from ${mcp.path}.`;
+  $('mcpnote').textContent = mcp.error || (none
+    ? tr('No servers yet. Put a file like this at {path} and press the button below.', { path: mcp.path || tr('the --mcp path') })
+    : tr('Servers come from {path}.', { path: mcp.path }));
   $('mcpex').hidden = !none;
   $('mcplist').replaceChildren(...mcp.servers.map(s => {
     const d = el('div', 'srv'), h = el('header'), n = el('span', 'state ' + (s.error ? 'bad' : 'ready')), row = (key, text) => {
@@ -922,7 +1083,7 @@ function mcpShow() {
       const t = el('span'); t.textContent = text;
       l.append(c, t); return l;
     };
-    n.textContent = s.error || `${(s.tools || []).length} tools`; h.append(row(s.name, s.name), n); d.append(h);
+    n.textContent = s.error || tr('Tools: {count}', { count: (s.tools || []).length }); h.append(row(s.name, s.name), n); d.append(h);
     if (!mcpOff.has(s.name)) for (const t of s.tools || []) {
       const r = el('div', 't'); r.append(row(s.name + '/' + t.name, t.name));
       if (t.description) { const x = el('small'); x.textContent = x.title = t.description; r.append(x); }
@@ -935,7 +1096,7 @@ async function mcpLoad(reload) {
   try { mcp = await api(reload ? '/api/mcp/reload' : '/api/mcp', reload ? {} : undefined); } catch (e) { mcp = { servers: [], error: e.message }; }
   mcpShow();
 }
-$('mcpreload').onclick = () => { $('mcpnote').textContent = 'starting servers…'; mcpLoad(true); };
+$('mcpreload').onclick = () => { $('mcpnote').textContent = tr('starting servers…'); mcpLoad(true); };
 
 // The built-in sandbox: the model runs commands in a container, in a folder of its own for each chat (GET /api/sandbox,
 // POST /api/sandbox/setup). On and off like an MCP server, under the name "sandbox".
@@ -950,11 +1111,11 @@ function sbxShow() {
   const on = !mcpOff.has('sandbox');
   $('sbxon').checked = on; $('sbxon').disabled = !sbx.ready;
   $('sbxsetup').hidden = !sbx.available || sbx.ready;
-  $('sbxstate').className = 'state ' + (sbx.ready ? 'ready' : sbx.available ? '' : 'bad'); $('sbxstate').textContent = sbx.ready ? 'ready' : sbx.available ? 'not set up' : 'no Docker';
-  if (!$('sbxsetup').disabled) $('sbxnote').textContent = sbx.forbidden ? sbx.error
-    : !sbx.available ? 'Docker is not installed here, or it does not answer, so the model cannot run commands. Install Docker and open this page again.'
+  $('sbxstate').className = 'state ' + (sbx.ready ? 'ready' : sbx.available ? '' : 'bad'); $('sbxstate').textContent = tr(sbx.ready ? 'ready' : sbx.available ? 'not set up' : 'no Docker');
+  if (!$('sbxsetup').disabled) $('sbxnote').textContent = sbx.forbidden ? sbx.error : tr(
+    !sbx.available ? 'Docker is not installed here, or it does not answer, so the model cannot run commands. Install Docker and open this page again.'
     : !sbx.ready ? 'The model can run commands in a locked-down container with no network, one folder per chat. Set it up once: it makes a small image, about a minute.'
-    : 'Commands run in a container with no network. Each chat has its own folder: see "files" at the top.';
+    : 'Commands run in a container with no network. Each chat has its own folder: see "files" at the top.');
   mcpShow();
 }
 async function sbxLoad() {
@@ -1150,7 +1311,7 @@ async function diskStart() {
   try { localStorage.removeItem('strata.chats'); } catch {}
   disk = true;
   await projLoad();
-  $('chatsl').textContent = 'Chats (kept on the server\'s disk)';
+  $('chatsl').textContent = tr('Chats (kept on the server\'s disk)');
   const want = cur?.id || store.get('cur', '');
   chats = index;
   cur = chats.find(c => c.id === want) || null;
@@ -1229,21 +1390,21 @@ $('cproj').onchange = () => {
 // The page of project `p`: name, instructions, where its files live, its files and chats.
 function projView(p) {
   const v = el('div', 'pview'), mine = chats.filter(c => c.project === p.id).sort((a, b) => b.at - a.at);
-  const card = (title, ...rest) => { const c = el('div', 'srv p' + title), h = el('header'), b = el('b'); b.textContent = title; h.append(b, ...rest); c.append(h); return c; };
+  const card = (title, ...rest) => { const c = el('div', 'srv p' + title), h = el('header'), b = el('b'); b.textContent = tr(title); h.append(b, ...rest); c.append(h); return c; };
   const later = (() => { let t = 0; return () => { clearTimeout(t); t = setTimeout(async () => { const e = await projSave(p); if (e) status('Could not save the project: ' + e, true); }, 400); }; })();
   const title = el('div', 'ptitle'), name = el('input', 'pname');
-  name.value = p.name; name.maxLength = 80; name.setAttribute('aria-label', 'Project name');
+  name.value = p.name; name.maxLength = 80; name.setAttribute('aria-label', tr('Project name'));
   name.oninput = () => { p.name = name.value.trim() || 'Untitled project'; later(); projList(); };
   title.append(name);
-  const hint = el('p', 'note', 'Chats you start here share these instructions and one folder of files. Type below to start one.');
+  const hint = el('p', 'note', esc(tr('Chats you start here share these instructions and one folder of files. Type below to start one.')));
   // Instructions.
-  const sys = el('textarea'); sys.value = p.system || ''; sys.placeholder = 'For example: You help with the code in this folder. Answer briefly.';
-  sys.setAttribute('aria-label', 'Instructions for every chat in this project');
+  const sys = el('textarea'); sys.value = p.system || ''; sys.placeholder = tr('For example: You help with the code in this folder. Answer briefly.');
+  sys.setAttribute('aria-label', tr('Instructions for every chat in this project'));
   sys.oninput = () => { p.system = sys.value; later(); };
   const ins = card('instructions', el('span', 'state', 'go before each chat\'s own')); ins.append(sys);
   // Folder: one the server keeps, or one on this computer.
-  const kind = el('select'); kind.setAttribute('aria-label', 'Where the files live');
-  kind.append(opt('own', 'a folder the server keeps'), opt('real', 'a folder on this computer'));
+  const kind = el('select'); kind.setAttribute('aria-label', tr('Where the files live'));
+  kind.append(opt('own', tr('a folder the server keeps')), opt('real', tr('a folder on this computer')));
   kind.value = p.folder ? 'real' : 'own';
   const tip = el('button', 'info', 'i<span class="tip" role="tooltip"><b>folder</b>By default the server keeps a folder for the project in its own store, and deletes it with the project. A folder on this computer is used in place: commands run in it inside the sandbox and see only that folder. It is never deleted, not even with the project. Home, its hidden folders, system folders and folders another project uses cannot be chosen.</span>');
   tip.type = 'button'; tip.setAttribute('aria-label', 'About the folder');
@@ -1278,7 +1439,7 @@ function projView(p) {
     b.onclick = async () => { try { await opened(c); } catch (e) { return status('Could not open the chat: ' + e.message, true); } cur = c; store.set('cur', c.id); show(); };
     box.append(b);
   }
-  if (mine.length) cl.append(box); else cl.append(el('p', 'note', 'No chats yet.'));
+  if (mine.length) cl.append(box); else cl.append(el('p', 'note', esc(tr('No chats yet.'))));
   // Delete.
   const del = act('trash', 'delete project', 'Delete this project'); del.classList.add('danger');
   del.onclick = async () => {
@@ -1360,7 +1521,7 @@ function merge(text, reid = disk) {
   }
   return n;
 }
-const datanote = (t, bad) => { $('datanote').textContent = t; $('datanote').className = 'note' + (bad ? ' bad' : ''); };
+const datanote = (t, bad) => { $('datanote').textContent = tr(t); $('datanote').className = 'note' + (bad ? ' bad' : ''); };
 const fname = c => c.title.replace(/[^\w.-]+/g, '_').slice(0, 40) || 'chat';
 $('exmd').onclick = () => cur ? download(fname(cur) + '.md', chatMd(cur), 'text/markdown') : datanote('Open a chat first.', true);
 $('exone').onclick = () => cur ? download(fname(cur) + '.json', pack([cur]), 'application/json') : datanote('Open a chat first.', true);
@@ -1430,7 +1591,7 @@ function list() {
     const has = m => m.content.toLowerCase().includes(q), hit = q && c.nodes?.find(has);
     if (q && !c.title.toLowerCase().includes(q) && !hit && !(!c.nodes && found?.has(c.id))) continue;
     const d = day(c.at);
-    if (d !== last) { box.append(el('div', 'day', d)); last = d; }
+    if (d !== last) { box.append(el('div', 'day', esc(tr(d)))); last = d; }
     const it = el('div', 'item' + (c === cur ? ' on' : ''));
     const a = el('a'); a.href = '#'; a.textContent = c.title;
     // A match on another branch: that branch opens.
@@ -1579,7 +1740,7 @@ document.addEventListener('click', e => {
 let fsel = null, furl = '';   // the file open in the panel {chat, path, text, blob, kind, saved}; its blob URL
 const fkind = p => /\.(png|jpe?g|gif|webp)$/i.test(p) ? 'image' : /\.(html?|svg)$/i.test(p) ? 'page' : 'text';
 const kb = n => n < 1024 ? n + ' B' : n < 2 ** 20 ? (n / 1024).toFixed(1) + ' KB' : (n / 2 ** 20).toFixed(1) + ' MB';
-const fnote = (t, bad) => { $('fnote').textContent = t; $('fnote').className = 'note' + (bad ? ' bad' : ''); };
+const fnote = (t, bad) => { $('fnote').textContent = tr(t); $('fnote').className = 'note' + (bad ? ' bad' : ''); };
 const fbusy = e => e.busy ? fnote('A command is running in this chat. Try again when it ends.') : fnote(e.message, true);
 const fopenp = () => document.body.classList.contains('showfiles');
 async function sfetch(path, body) {
@@ -1820,24 +1981,25 @@ function show() {
   dim = new Set(p.slice(0, view(p).start).map(n => n.nid));   // in the summary: dimmed
   if (!p.length) {
     const ready = $('model').value, h = el('div', 'hello' + (offline ? ' bad' : '')), chips = el('div', 'chips');
-    const go = (text, fn, cls) => { const b = el('button', cls); b.type = 'button'; b.textContent = text; b.onclick = fn; chips.append(b); };
+    const go = (text, fn, cls) => { const b = el('button', cls); b.type = 'button'; b.textContent = tr(text); b.onclick = fn; chips.append(b); };
+    const intro = (title, text) => h.append(el('h2', '', esc(tr(title))), el('p', '', esc(tr(text))));
     if (offline) {
-      h.innerHTML = '<h2>server not reachable</h2><p>The page cannot reach rustingstrata. Check that the server still runs, then try again.</p>';
+      intro('Server not reachable', 'The page cannot reach rustingstrata. Check that the server still runs, then try again.');
       go('Try again', () => { status('connecting…'); models(); }, 'primary');
     } else if (!ready) {
-      h.innerHTML = known.length ? '<h2>no model loaded</h2><p>Choose a model in the list at the top. It loads into memory once and stays there.</p>'
-        : '<h2>no models yet</h2><p>Download a model from Hugging Face, or load a .gguf file you already have.</p>';
+      if (known.length) intro('No model loaded', 'Choose a model in the list at the top. It loads into memory once and stays there.');
+      else intro('no models yet', 'Download a model from Hugging Face, or load a .gguf file you already have.');
       if (known.length) go('Choose a model', () => $('model').nextElementSibling.querySelector('.dropbtn').click(), 'primary');
-      else go('Download a model', () => openSettings('models'), 'primary');
+      else go('Download a model', openHf, 'primary');
     } else {
-      h.innerHTML = '<h2>start a chat</h2><p>Everything runs on this computer. Nothing you type leaves it.</p>';
+      intro('Start a chat', 'Everything runs on this computer. Nothing you type leaves it.');
       const can = el('ul', 'can');
       for (const [b, t] of [['Ask and write', 'Markdown, code, tables and math come out formatted.'], ['Attach images', 'With a model that reads them: "image" below.'],
         ['Run commands', 'Turn on tools: the model works in a folder of its own, see "files".'], ['Compare', 'Answer twice, side by side, with another model or settings.']]) {
-        const li = el('li'), x = el('b'); x.textContent = b; li.append(x, t); can.append(li);
+        const li = el('li'), x = el('b'); x.textContent = tr(b); li.append(x, tr(t)); can.append(li);
       }
       h.append(can);
-      for (const s of suggestions) go(s, () => send(s));
+      for (const s of suggestions) go(s, () => send(tr(s)));
     }
     h.append(chips);
     box.append(h);
@@ -1867,7 +2029,7 @@ function draw(box, list, end, pick) {
   const head = (cls, who, m) => {
     const c = el('div', 'msg ' + cls), h = el('div', 'mhead'), b = el('b'), t = el('time');
     b.textContent = who; h.append(b);
-    if (m.at) { t.textContent = new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); t.dateTime = new Date(m.at).toISOString(); h.append(t); }
+    if (m.at) { t.textContent = new Date(m.at).toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' }); t.dateTime = new Date(m.at).toISOString(); h.append(t); }
     if (dim.has(m.nid)) c.classList.add('old');
     c.append(h); box.append(c); return c;
   };
@@ -1876,7 +2038,7 @@ function draw(box, list, end, pick) {
     if (m.compact) { card = null; box.append(compactCard(m, fresh)); return; }
     if (m.role === 'user') {
       card = null;
-      const c = head('you', 'you', m), w = el('div', 'umsg' + (m === end ? ' last' : '')), d = el('div', 'u'); d.textContent = m.content;
+      const c = head('you', tr('you'), m), w = el('div', 'umsg' + (m === end ? ' last' : '')), d = el('div', 'u'); d.textContent = m.content;
       for (const url of m.images || []) { const img = el('img'); img.src = url; img.alt = 'Attached image'; d.append(img); }
       w.append(d, metaLine(m, m === end, pick));
       c.append(w); if (fresh) c.classList.add('enter'); return;
@@ -1972,7 +2134,7 @@ async function reply(cont, round = 0, set = runSet(), sum) {
   last.querySelector('.meta')?.remove();
   if (cont) body(b, m, true); else b.innerHTML = '<span class="caret"></span>';
   busy = new AbortController();
-  $('send').innerHTML = ic('stop') + 'stop';
+  $('send').innerHTML = ic('stop') + esc(tr('stop'));
   let usage = null, tr = 0, t1 = 0, n = 0, err = null, finish = 'abort';
   const t0 = performance.now();
   try {
@@ -2017,7 +2179,7 @@ async function reply(cont, round = 0, set = runSet(), sum) {
     }
   } catch (e) { if (e.name !== 'AbortError') err = e.message; }
   busy = null; live = null;
-  $('send').innerHTML = ic('send') + 'send';
+  $('send').innerHTML = ic('send') + esc(tr('send'));
   const why = err === 'no model loaded' ? 'No model is loaded. Pick one in the list at the top.' : err === 'Failed to fetch' ? 'The server is not reachable. Is rustingstrata still running?' : 'The server answered: ' + err;
   if (err && !m.content && !m.think) { m.error = true; m.content = why; }
   else {
@@ -2047,14 +2209,14 @@ async function reply(cont, round = 0, set = runSet(), sum) {
     else if (round >= max) status(`Stopped after ${max} tool rounds. Raise the limit in run, tools.`, true);
     else {
       busy = new AbortController();
-      $('send').innerHTML = ic('stop') + 'stop';
+      $('send').innerHTML = ic('stop') + esc(tr('stop'));
       for (const c of m.calls) {
         if (busy.signal.aborted) break;
         results.push(await runTool(chat, c, ts, busy.signal, cap));
       }
       again = results.length === m.calls.length && !busy.signal.aborted;
       busy = null;
-      $('send').innerHTML = ic('send') + 'send';
+      $('send').innerHTML = ic('send') + esc(tr('send'));
       status('');
       if (again) { chat.leaf = m.nid; for (const x of results) add(chat, x); }
     }
@@ -2119,9 +2281,9 @@ async function runs(u, jobs) {
   const chat = cur, f = flow = new AbortController(), made = [];
   for (const j of jobs) {
     if (j.model && j.model !== $('model').value) {
-      busy = f; $('send').innerHTML = ic('stop') + 'stop';   // "stop" also works while the model loads
+      busy = f; $('send').innerHTML = ic('stop') + esc(tr('stop'));   // "stop" also works while the model loads
       const ok = await load(j.model);
-      busy = null; $('send').innerHTML = ic('send') + 'send';
+      busy = null; $('send').innerHTML = ic('send') + esc(tr('send'));
       if (!ok) break;
     }
     if (f.signal.aborted) break;
@@ -2268,7 +2430,7 @@ function compactCard(m, fresh) {
     u.onclick = () => { if (!busy) { unlink(cur, m); save(); show(); } };
     h.append(u);
   }
-  a.dataset.nid = m.nid; s.textContent = 'summary'; d.open = live;
+  a.dataset.nid = m.nid; s.textContent = tr('summary'); d.open = live;
   if (m.content) body(b, m, false);
   a.append(b); d.append(s, a); c.append(h, d);
   return c;
@@ -2444,7 +2606,7 @@ function cmdShow() {
   if (l.hidden) return;
   cmdSel = Math.min(cmdSel, cmdHits.length - 1);
   l.replaceChildren(...cmdHits.map((c, i) => {
-    const b = el('button', i === cmdSel ? 'on' : '', `<span class="crow${c.mine ? ' mine' : ''}"><b>/${esc(c.name)}${c.args ? ` <i>${esc(c.args)}</i>` : ''}</b><span>${esc(c.about)}</span></span>`);
+    const b = el('button', i === cmdSel ? 'on' : '', `<span class="crow${c.mine ? ' mine' : ''}"><b>/${esc(c.name)}${c.args ? ` <i>${esc(c.args)}</i>` : ''}</b><span>${esc(c.mine ? c.about : tr(c.about))}</span></span>`);
     b.type = 'button'; b.tabIndex = -1; b.setAttribute('role', 'option'); b.setAttribute('aria-selected', i === cmdSel);
     b.onmousedown = e => e.preventDefault(); b.onclick = () => cmdPick(c);
     return b;
@@ -2463,7 +2625,7 @@ function cmdRows() {
     del.onclick = () => { mine = mine.filter(x => x !== c); store.set('cmds', JSON.stringify(mine)); cmdRows(); };
     r.append(el('b', '', '/' + esc(c.name)), t, ed, del); return r;
   }));
-  if (!mine.length) $('cmdrows').append(el('p', 'note', 'None yet.'));
+  if (!mine.length) $('cmdrows').append(el('p', 'note', esc(tr('None yet.'))));
 }
 $('csave').onclick = () => {
   const name = $('cname').value.trim().replace(/^\//, '').toLowerCase(), text = $('ctext').value.trim(), bad = !text ? 'Write the prompt too.' : badName(name);
@@ -2514,7 +2676,7 @@ function tags(m, rec) {
   const n = modelName(m.id), t = [], src = source(m.id);
   const size = n.match(/(?:^|[-_.])(\d+(?:\.\d+)?)[bB](?=$|[-_.])/), quant = n.match(/(?:^|[-_.])((?:I?Q\d|TQ\d)[A-Za-z0-9_]*|BF16|F16|F32)(?=$|[-.])/i);
   if (src) t.push(`<i title="Folder">${esc(src)}</i>`);
-  if (rec) t.push('<i class="rec">recommended</i>');
+  if (rec) t.push(`<i class="rec">${esc(tr('recommended'))}</i>`);
   if (size) t.push(`<i>${size[1]}B</i>`);
   if (/(?:^|[-_.])A\d+(?:\.\d+)?B(?=$|[-_.])/i.test(n)) t.push('<i title="Mixture of experts">moe</i>');
   if (quant) t.push(`<i>${esc(quant[1].toUpperCase())}</i>`);
@@ -2533,7 +2695,7 @@ function fit(bytes) {
 function modelRow(m, rec, label = modelName(m.id)) {
   const [cls, text] = fit(m.bytes);
   return `<span class="mrow" title="${esc(m.id)}"><b>${esc(label)}</b><span class="sz">${gb(m.bytes)}</span>`
-    + `<span class="tags">${tags(m, rec)}</span><span class="fit ${cls}" title="Estimate from the file size">${text}</span></span>`;
+    + `<span class="tags">${tags(m, rec)}</span><span class="fit ${cls}" title="${esc(tr('Estimate from the file size'))}">${esc(tr(text))}</span></span>`;
 }
 // The largest model that fits the graphics card, else the smallest that fits in memory (least spill to RAM).
 function best(list) {
@@ -2543,32 +2705,116 @@ function best(list) {
 let known = [], hfFiles = [];   // models on this computer; files of the Hugging Face repo that was looked up
 drop($('model'), o => { const m = known.find(m => m.id === o.value); return m ? modelRow(m, m === best(known), modelLabel(m.id, known.map(x => x.id))) : esc(o.textContent); });
 drop($('files'), o => { const f = hfFiles.find(f => f.file === o.value); return f ? modelRow({ id: f.file, bytes: f.bytes }, f === best(hfFiles), hfLabel(f.file, hfFiles.map(x => x.file))) : esc(o.textContent); });
-// Server load options (/api/load `options`): only the fields changed here are sent, the server keeps the rest.
-// The projector and n-gram table are kept per model: they go with the model that loads next, "" for the default.
-const EO = { ectx: 'ctx', emtp: 'mtp', ekv: 'kv', ecache: 'cache_ram', emargin: 'vram_margin', echunk: 'chunk', eparallel: 'parallel', edevice: 'device', eunload: 'auto_unload', ethreads: 'threads', emmproj: 'mmproj', eple: 'ple' };
-const EO_TEXT = ['ekv', 'emargin', 'edevice', 'emmproj', 'eple'];
-drop($('ekv'));
-for (const id in EO) for (const ev of ['input', 'change']) $(id).addEventListener(ev, () => { $(id).dataset.dirty = 1; setv(id, $(id).value); });
-function engineOpts() {
-  const o = {};
-  for (const id in EO) if ($(id).dataset.dirty && ($(id).value.trim() !== '' || id === 'emmproj' || id === 'eple'))
-    o[EO[id]] = EO_TEXT.includes(id) ? $(id).value.trim().replace(/^"(.*)"$/, '$1') : Number($(id).value);
-  return o;
+const EO = { ectx: 'ctx', emtp: 'mtp', ekv: 'kv', ecache: 'cache_ram', emargin: 'vram_margin', echunk: 'chunk',
+  eparallel: 'parallel', edevice: 'device', eunload: 'auto_unload', ethreads: 'threads', emmproj: 'mmproj', eple: 'ple',
+  einterval: 'status_interval', epretty: 'pretty', egraph: 'graph' };
+let profileDefaults = {}, commonProfile = {}, activeLoadOptions = {}, editingProfile = '', profileSaving = false;
+const profileDrafts = new Map(), overrideBoxes = {};
+const savedProfile = () => editingProfile ? known.find(m => m.id === editingProfile)?.profile || {} : commonProfile;
+const profileDraft = () => profileDrafts.get(editingProfile) || savedProfile();
+const profileNote = (message, bad) => { $('enote').textContent = tr(message); $('enote').className = bad ? 'note bad' : 'note'; };
+function changeOverride(id) {
+  const values = { ...profileDraft() };
+  if (overrideBoxes[id].checked) values[EO[id]] = $(id).value;
+  else delete values[EO[id]];
+  profileDrafts.set(editingProfile, values);
+  showProfile();
 }
-function showOpts(o) {
-  if (!o) return;
-  if (o.ctx_train) $('ectx').max = Math.max(o.ctx_train, o.ctx);
-  for (const id in EO) if (!$(id).dataset.dirty) setv(id, o[EO[id]] ?? '');
-  $('emmproj').placeholder = o.mmproj_used ? 'now ' + o.mmproj_used : 'next to the model';
-  $('ekv').sync();
-  $('ecal').hidden = o.calibrated !== false;
-  $('enote').textContent = (o.gpu ? '' : 'Running on the CPU: only context and CPU threads apply. ') + 'Changes apply when a model loads and stay until the server restarts.';
+for (const id of Object.keys(EO)) {
+  const input = $(id), label = el('label', 'profile-override'), check = el('input'), text = el('span');
+  check.type = 'checkbox';
+  overrideBoxes[id] = check;
+  label.append(check, text);
+  input.parentElement.append(label);
+  check.onchange = () => changeOverride(id);
+  input.oninput = () => profileDrafts.set(editingProfile, { ...profileDraft(), [EO[id]]: input.value });
 }
-$('eapply').onclick = () => {
-  const m = known.find(m => m.loaded);
-  if (m) { $('dlg').close(); load(m.id); } else $('enote').textContent = 'No model is loaded: load one above and it takes these options.';
+
+function showProfile() {
+  const current = profileDraft(), inherited = editingProfile ? { ...profileDefaults, ...commonProfile } : profileDefaults;
+  const model = known.find(m => m.id === (editingProfile || known.find(m => m.loaded)?.id));
+  for (const [id, key] of Object.entries(EO)) {
+    const field = $(id), check = overrideBoxes[id], own = Object.hasOwn(current, key);
+    check.checked = own;
+    check.disabled = profileSaving || !listed;
+    check.setAttribute('aria-label', tr('Override {field}', { field: field.labels[0].textContent }));
+    check.nextElementSibling.textContent = tr('override');
+    field.disabled = !own || profileSaving || !listed;
+    field.value = (own ? current[key] : inherited[key]) ?? '';
+  }
+  $('profile-target').disabled = profileSaving;
+  $('profile-hint').textContent = tr(editingProfile
+    ? 'Unchecked settings use the common defaults.'
+    : 'These settings apply to all models unless a model overrides them.');
+  $('ereset').disabled = profileSaving || !Object.keys(current).length;
+  $('esave').disabled = profileSaving || !listed;
+  $('eapply').disabled = profileSaving || !model || !listed;
+  $('ecal').hidden = !model?.loaded || model.unloaded || activeLoadOptions.calibrated !== false;
+}
+
+function refreshProfiles(j) {
+  profileDefaults = j.profile_defaults || {};
+  commonProfile = j.profile_common || {};
+  activeLoadOptions = j.options || {};
+  if (!known.some(m => m.id === editingProfile)) editingProfile = '';
+  const ids = known.map(m => m.id);
+  $('profile-target').replaceChildren(opt('', tr('Common defaults')), ...ids.map(id => opt(id, modelLabel(id, ids))));
+  $('profile-target').value = editingProfile;
+  showProfile();
+}
+function selectProfile(id) {
+  editingProfile = id;
+  $('profile-target').value = id;
+  profileNote('');
+  showProfile();
+}
+$('profile-target').onchange = () => selectProfile($('profile-target').value);
+$('ereset').onclick = () => { profileDrafts.set(editingProfile, {}); profileNote(''); showProfile(); };
+function profileValue(id, value) {
+  const text = value.trim().replace(/^"(.*)"$/, '$1');
+  if (id === 'epretty' || id === 'egraph') return text === 'true';
+  if ($(id).type === 'number' || (id === 'echunk' && /^\d+$/.test(text))) return Number(text);
+  return text;
+}
+$('profile-form').onsubmit = async event => {
+  event.preventDefault();
+  if (profileSaving) return;
+  const apply = event.submitter === $('eapply');
+  const model = known.find(m => m.id === (editingProfile || known.find(m => m.loaded)?.id));
+  const options = {};
+  for (const [id, key] of Object.entries(EO)) {
+    if (!overrideBoxes[id].checked) continue;
+    if (!$(id).value.trim() && id !== 'emmproj' && id !== 'eple') {
+      profileNote('Enter a value for each overridden setting, or uncheck Override.', true);
+      $(id).focus();
+      return;
+    }
+    options[key] = profileValue(id, $(id).value);
+  }
+  const scope = editingProfile;
+  profileSaving = true;
+  showProfile();
+  try {
+    await api('/api/models/profile', { model: scope || null, options });
+    profileDrafts.delete(scope);
+    if (scope) {
+      const row = known.find(m => m.id === scope);
+      if (row) row.profile = options;
+    } else commonProfile = options;
+    profileNote('Load profile saved.');
+    if (apply && model) { $('dlg').close(); await load(model.id); }
+    else await models();
+  } catch (e) {
+    profileNote(e.message, true);
+  } finally {
+    profileSaving = false;
+    showProfile();
+  }
 };
-$('ecalb').onclick = () => { const m = known.find(m => m.loaded); if (m) { $('dlg').close(); load(m.id, true); } };
+$('ecalb').onclick = () => {
+  const m = known.find(m => m.loaded);
+  if (m) { $('dlg').close(); load(m.id, true); }
+};
 // The accent colour: by hand, or from the loaded model's family (green when it is not a known one).
 const family = id => { const n = modelName(id).toLowerCase(); return /qwen/.test(n) ? 'purple' : /deepseek/.test(n) ? 'blue' : /gemma/.test(n) ? 'gemma' : /flint|glm/.test(n) ? 'gray' : 'green'; };
 function tint() {
@@ -2578,6 +2824,37 @@ function tint() {
   if (t === 'green') delete document.documentElement.dataset.tint; else document.documentElement.dataset.tint = t;
 }
 let listed = false;
+let modelsDir = '', dirLocked = false, dirSaving = false;
+const dirValue = () => $('models-dir').value.trim().replace(/^"(.*)"$/, '$1');
+const dirnote = (text, bad) => { $('dir').textContent = tr(text); $('dir').className = bad ? 'note bad' : 'note'; };
+function syncModelsDir() {
+  $('models-dir').readOnly = dirLocked;
+  $('save-dir').disabled = dirLocked || dirSaving || !dirValue() || dirValue() === modelsDir;
+  $('hfdest').textContent = modelsDir ? tr('Saves under {path}', { path: modelsDir }) : '';
+}
+$('models-dir').oninput = () => {
+  dirnote('');
+  syncModelsDir();
+};
+$('model-folder').onsubmit = async e => {
+  e.preventDefault();
+  if ($('save-dir').disabled) return;
+  const dir = dirValue();
+  dirSaving = true;
+  syncModelsDir();
+  try {
+    const saved = await api('/api/models/dir', { dir });
+    modelsDir = saved.dir;
+    if (dirValue() === dir) $('models-dir').value = saved.dir;
+    dirnote('Folder saved.');
+    await models();
+  } catch (e) {
+    dirnote(e.message, true);
+  } finally {
+    dirSaving = false;
+    syncModelsDir();
+  }
+};
 drop($('tint'));
 $('tint').value = store.get('tint', 'auto'); $('tint').sync(); tint();
 $('tint').onchange = () => { store.set('tint', $('tint').value); tint(); };
@@ -2590,24 +2867,31 @@ async function models() {
   }
   if (offline) { offline = false; status(''); }
   known = j.models;
-  listed = true; showOpts(j.options); tint();
+  listed = true; refreshProfiles(j); tint();
   thinkOpts(j.reasoning_effort);
   const loaded = j.models.find(m => m.loaded), top = best(known), ids = j.models.map(m => m.id);
-  $('model').replaceChildren(...(loaded ? [] : [opt('', j.models.length ? 'choose a model' : 'no models yet')]),
+  $('model').replaceChildren(...(loaded ? [] : [opt('', tr(j.models.length ? 'choose a model' : 'no models yet'))]),
     ...j.models.map(m => opt(m.id, `${modelLabel(m.id, ids)}  ${gb(m.bytes)}`)));
   $('model').value = loaded ? loaded.id : '';
   $('local').replaceChildren(...j.models.map(m => {
     const d = el('div', '', modelRow(m, m === top, modelLabel(m.id, ids)));
     const asleep = m.unloaded === true;
-    const b = el('button', m.loaded && !asleep ? '' : 'primary', m.loaded && !asleep ? 'unload' : 'load');
+    const b = el('button', m.loaded && !asleep ? '' : 'primary', esc(tr(m.loaded && !asleep ? 'unload' : 'load')));
     b.type = 'button';
-    if (m.loaded && !asleep) { b.title = 'Frees the model from memory once replies in progress finish; the next message loads it again'; b.onclick = () => { $('dlg').close(); unload(m.id); }; }
-    else { if (asleep) b.title = 'Freed from memory: the next message loads it again'; b.onclick = () => { $('dlg').close(); load(m.id); }; }
-    d.append(b);
+    if (m.loaded && !asleep) { b.title = tr('Frees the model from memory once replies in progress finish; the next message loads it again'); b.onclick = () => { $('dlg').close(); unload(m.id); }; }
+    else { if (asleep) b.title = tr('Freed from memory: the next message loads it again'); b.onclick = () => { $('dlg').close(); load(m.id); }; }
+    const configure = act('sliders', '', tr('Configure {model}', { model: modelLabel(m.id, ids) }));
+    configure.classList.toggle('on', !!Object.keys(m.profile || {}).length);
+    configure.onclick = () => { selectProfile(m.id); openSettings('profiles'); };
+    d.append(configure, b);
     return d;
   }));
-  if (!j.models.length) $('local').append(el('p', 'note', 'None yet. Download one above.'));
-  $('dir').textContent = `Kept in ${j.dir}. Other .gguf files you put there show up too.`;
+  if (!j.models.length) $('local').append(el('p', 'note', esc(tr('None yet. Download one above.'))));
+  if (!$('models-dir').value || dirValue() === modelsDir || j.dir_locked) $('models-dir').value = j.dir;
+  modelsDir = j.dir;
+  dirLocked = j.dir_locked === true;
+  if (dirLocked) dirnote('Folder set by the --models-dir launch option.');
+  syncModelsDir();
   if (!$('status').classList.contains('bad') && !busy) status(loaded ? (j.options.calibrated === false ? 'Not calibrated on this computer: settings, models, "calibrate" makes this model faster' : '') : j.models.length ? 'Pick a model to start' : '');
   if (!j.models.length && !$('dlg').open) openSettings('models');
   if (!path(cur).length) show();
@@ -2618,16 +2902,15 @@ async function load(id, calibrate, path) {
   $('model').value = id;
   $('model').disabled = true; $('send').disabled = !busy; $('model').sync();
   const label = modelLabel(id, known.map(x => x.id));
-  status(calibrate ? 'Calibrating ' + label + '… a few minutes' : 'Loading ' + label + '… large models take a minute');
+  status(tr(calibrate ? 'Calibrating {model}… a few minutes' : 'Loading {model}… large models take a minute', { model: label }));
   stats();
   let ok = false;
   try {
     // Calibration replaces chunk and MTP, so the page's values for them are not sent with it.
-    await api('/api/load', calibrate ? { model: id, calibrate: true } : { model: id, path, options: engineOpts() }, busy?.signal); status('');
+    await api('/api/load', calibrate ? { model: id, calibrate: true } : { model: id, path }, busy?.signal); status('');
     if (path) { store.set('paths', JSON.stringify([path, ...paths().filter(p => p !== path)].slice(0, 8))); $('path').value = ''; showPaths(); }
-    for (const i in EO) if (!calibrate || i === 'emtp' || i === 'echunk') delete $(i).dataset.dirty;
     ok = true;
-  } catch (e) { e.name === 'AbortError' ? status('Stopped. The server still finishes loading ' + label + '.') : status(e.message, true); }
+  } catch (e) { e.name === 'AbortError' ? status(tr('Stopped. The server still finishes loading {model}.', { model: label })) : status(e.message, true); }
   $('model').disabled = $('send').disabled = false; $('model').sync();
   await models(); stats();   // waited for: a reply right after a load records the picker's model and think level
   return ok;
@@ -2638,14 +2921,14 @@ async function unload(id) {
   if (unloading) return;
   unloading = true;
   const label = modelLabel(id, known.map(x => x.id));
-  status('Unloading ' + label + '… replies in progress finish first');
+  status(tr('Unloading {model}… replies in progress finish first', { model: label }));
   // A message or a model switch now would start a load and get the 409.
   $('model').disabled = true; $('send').disabled = !busy; $('model').sync();
   for (const b of $('local').querySelectorAll('button')) b.disabled = true;
   stats();
   try {
     try { await api('/api/unload', {}); status(''); }
-    catch (e) { status(e.name === 'AbortError' ? 'Stopped waiting; the server still unloads ' + label + '.' : e.message, true); }
+    catch (e) { status(e.name === 'AbortError' ? tr('Stopped waiting; the server still unloads {model}.', { model: label }) : e.message, true); }
     await models(); stats();
   } finally {
     unloading = false;
@@ -2663,52 +2946,302 @@ $('open').onclick = () => { const p = $('path').value.trim().replace(/^"(.*)"$/,
 $('path').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('open').click(); } };
 $('key').addEventListener('change', () => { models(); stats(); mcpLoad(); });
 
-// Hugging Face downloads.
-const dlnote = (t, bad) => { $('dlnote').textContent = t; $('dlnote').className = 'note' + (bad ? ' bad' : ''); };
-const repo = () => ($('repo').value.trim() || $('repo').placeholder).replace(/^https?:\/\/huggingface\.co\//, '').split(/[/?#]/).slice(0, 2).join('/');
-$('lookup').onclick = async () => {
-  $('lookup').disabled = true;
-  dlnote('Looking up ' + repo() + '…');
+// Hugging Face library and downloads.
+const dlnote = (t, bad) => { $('dlnote').textContent = tr(t); $('dlnote').className = 'note' + (bad ? ' bad' : ''); };
+const hfstatus = (id, t, bad) => { $(id).textContent = tr(t); $(id).classList.toggle('bad', !!bad); };
+const hfMetric = (n, message) => n == null ? '' : tr(message, { count: n.toLocaleString(language) });
+const hfMetrics = model => [hfMetric(model.downloads, 'downloads: {count}'), hfMetric(model.likes, 'likes: {count}')].filter(Boolean).join(' · ');
+let hfSearch = null, hfDetail = null, hfSelected = '';
+function clearHfDetails() {
+  hfDetail?.abort();
+  hfDetail = null;
+  hfSelected = '';
+  hfFiles = [];
+  $('files').replaceChildren();
+  $('pick').hidden = true;
+  $('hfreadme').hidden = true;
+  $('hfreadme').removeAttribute('srcdoc');
+  $('hfempty').hidden = false;
+  $('hfrepo').hidden = true;
+}
+function showHfMeta(model) {
+  const updated = new Date(model.updated || '');
+  const date = Number.isNaN(updated.getTime()) ? '' : tr('Updated {date}', { date: updated.toLocaleDateString(language) });
+  $('hfmeta').textContent = [hfMetrics(model), date].filter(Boolean).join(' · ');
+}
+
+async function showHfCard(repo, signal) {
   try {
-    const j = await api('/api/hf/files', { repo: repo() });
-    hfFiles = j.files;
-    const files = j.files.map(f => f.file);
-    $('files').replaceChildren(...j.files.map(f => opt(f.file, `${hfLabel(f.file, files)}  ${gb(f.bytes)}`)));
-    $('pick').hidden = !j.files.length;
-    dlnote(j.files.length ? 'Smaller files run faster, larger ones answer better. Q4_K_M is a good start.' : 'No .gguf files in ' + repo(), !j.files.length);
-  } catch (e) { dlnote(e.message, true); }
-  $('lookup').disabled = false;
-};
-$('repo').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('lookup').click(); } };
-$('get').onclick = async () => { try { await api('/api/download', { repo: repo(), file: $('files').value }); poll(); } catch (e) { dlnote(e.message, true); } };
-$('cancel').onclick = () => api('/api/download/cancel', {}).catch(e => dlnote(e.message, true));
-let prev = null;   // previous poll {t, done}, for the speed
-// On page load only a running download is shown.
-async function poll(first) {
-  let p;
-  try { p = await api('/api/download'); } catch { return; }
-  if (!p.file || first && !p.running) return;
-  $('dl').hidden = $('cancel').hidden = !p.running;
-  $('get').disabled = p.running;
-  $('bar').max = p.total || 1; $('bar').value = p.done;
-  if (p.running) {
-    const now = performance.now(), speed = prev && now > prev.t ? (p.done - prev.done) / ((now - prev.t) / 1000) : 0;
-    prev = { t: now, done: p.done };
-    const left = speed > 0 ? ', about ' + secs((p.total - p.done) / speed) + ' left' : '';
-    dlnote(`${p.file}: ${gb(p.done)} of ${gb(p.total)}` + (speed > 0 ? `, ${(speed / 2 ** 20).toFixed(1)} MB/s${left}` : ''));
-    setTimeout(poll, 1000);
-  } else {
-    prev = null;
-    if (p.error) dlnote(p.error, true);
-    else { dlnote(p.file + ' is downloaded. Load it below or in the list at the top.'); models(); }
+    const { text } = await api('/api/hf/readme', { repo }, signal);
+    if (signal.aborted) return;
+    if (!text?.trim()) { hfstatus('hfcardnote', 'This repository has no model card.'); return; }
+    const theme = getComputedStyle(document.documentElement);
+    const content = text.replace(/^\uFEFF?---\s*\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, '')
+      .split(/^```/m).map((part, i) => i % 2 ? part : part.replace(/`[^`\n]+`|<!--[\s\S]*?-->|<\/?[a-z][\w-]*(?:\s+[^<>]*?)?\s*\/?>/gi,
+        tag => tag.startsWith('`') ? tag : '')).join('```');
+    $('hfreadme').srcdoc =  `<!doctype html><meta charset="utf-8">
+      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+      <style>
+        html { background: ${theme.getPropertyValue('--raised')}; color-scheme: ${matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'}; }
+        body { margin: 14px; font: 14px/1.6 system-ui, sans-serif; color: ${theme.getPropertyValue('--ink')}; overflow-wrap: anywhere; }
+        a { color: ${theme.getPropertyValue('--accent')}; }
+        h1, h2, h3 { line-height: 1.25; } h1 { font-size: 21px; } h2 { font-size: 17px; }
+        pre, blockquote { background: ${theme.getPropertyValue('--surface')}; margin: 0 0 12px; padding: 8px 12px; }
+        pre { overflow: auto; } button { display: none; } img { display: none; }
+      </style>${md(content)}`;
+    $('hfreadme').hidden = false;
+    hfstatus('hfcardnote', '');
+  } catch (e) {
+    if (!signal.aborted) hfstatus('hfcardnote', e.message, true);
   }
 }
+
+async function selectHfModel(model, button) {
+  clearHfDetails();
+  const signal = (hfDetail = new AbortController()).signal;
+  const repo = model.id;
+  for (const result of $('hfresults').children) result.setAttribute('aria-pressed', result === button);
+  $('hfempty').hidden = true;
+  $('hfrepo').hidden = false;
+  $('hfname').textContent = repo;
+  $('hflink').href = 'https://huggingface.co/' + repo.split('/').map(encodeURIComponent).join('/');
+  $('hfrepo').parentElement.scrollTop = 0;
+  showHfMeta(model);
+  hfstatus('hffilenote', 'Looking up GGUF files…');
+  hfstatus('hfcardnote', 'Loading model card…');
+  showHfCard(repo, signal);
+  try {
+    const { files, model: details } = await api('/api/hf/files', { repo }, signal);
+    if (signal.aborted) return;
+    if (details) showHfMeta(details);
+    hfFiles = files;
+    hfSelected = repo;
+    const names = files.map(f => f.file);
+    $('files').replaceChildren(...files.map(f => opt(f.file, `${hfLabel(f.file, names)}  ${gb(f.bytes)}`)));
+    $('pick').hidden = !files.length;
+    $('files').onchange();
+  } catch (e) {
+    if (!signal.aborted) hfstatus('hffilenote', e.message, true);
+  }
+}
+
+function showHfResults(models) {
+  const rows = models.map(model => {
+    const [owner, name] = model.id.split('/');
+    const b = el('button');
+    b.type = 'button';
+    b.title = model.id;
+    const meta = el('span', 'hf-result-meta');
+    meta.append(el('span', '', esc(owner)), el('span', '', esc(hfMetrics(model))));
+    b.append(el('strong', 'hf-name', esc(name)), meta);
+    b.onclick = () => selectHfModel(model, b);
+    return b;
+  });
+  $('hfresults').replaceChildren(...rows);
+  rows[0]?.click();
+}
+
+function resetHfSearch() {
+  hfSearch?.abort();
+  hfSearch = null;
+  $('lookup').disabled = false;
+  $('hfresults').replaceChildren();
+  clearHfDetails();
+  hfstatus('hfnote', '');
+}
+async function searchHf() {
+  resetHfSearch();
+  const query = $('repo').value.trim();
+  const repo = query.replace(/^https?:\/\/huggingface\.co\//i, '').split(/[/?#]/).slice(0, 2).join('/');
+  if (/^[\w.-]+\/[\w.-]+$/.test(repo)) {
+    hfstatus('hfnote', tr('Repositories: {count}', { count: 1 }));
+    showHfResults([{ id: repo }]);
+    return;
+  }
+  const request = hfSearch = new AbortController();
+  $('lookup').disabled = true;
+  hfstatus('hfnote', 'Searching…');
+  try {
+    const { models } = await api('/api/hf/search', { query, sort: $('hfsort').value }, request.signal);
+    if (request.signal.aborted) return;
+    hfstatus('hfnote', models.length ? tr('Repositories: {count}', { count: models.length }) : 'No matching GGUF repositories');
+    showHfResults(models);
+  } catch (e) {
+    if (!request.signal.aborted) hfstatus('hfnote', e.message, true);
+  } finally {
+    if (hfSearch === request) { hfSearch = null; $('lookup').disabled = false; }
+  }
+}
+$('hfsearch').onsubmit = e => { e.preventDefault(); searchHf(); };
+$('repo').oninput = () => {
+  if ($('repo').value.trim()) resetHfSearch();
+  else searchHf();
+};
+$('hfsort').onchange = searchHf;
+const openHf = () => {
+  if ($('hf').open) return;
+  $('hf').showModal();
+  $('repo').focus();
+  if (!hfSearch && !$('hfresults').children.length) searchHf();
+};
+$('browse-hf').onclick = openHf;
+$('side-hf').onclick = openHf;
+$('hfclose').onclick = () => $('hf').close();
+$('hf').addEventListener('click', e => { if (e.target === $('hf')) $('hf').close(); });
+$('files').onchange = () => {
+  const file = hfFiles.find(f => f.file === $('files').value);
+  const estimate = file && fit(file.bytes)[1];
+  hfstatus('hffilenote', file ? (estimate ? tr('Memory estimate: {estimate}', { estimate: tr(estimate) }) : '') : 'This repository has no GGUF files.');
+};
+$('get').onclick = async () => {
+  const file = $('files').value;
+  if (!hfSelected || !file) return;
+  $('get').disabled = true;
+  dlnote('Starting download…');
+  try {
+    const started = await api('/api/download', { repo: hfSelected, file });
+    startedDownload = started.id;
+    dlnote('Download started. Follow its progress in Downloads.');
+    renderDownloads([started, ...downloads.filter(p => p.id !== started.id)]);
+    pollDownloads();
+  }
+  catch (e) { dlnote(e.message, true); $('get').disabled = false; }
+};
+
+let downloads = [], downloadTimer = 0, downloadRequest = 0, downloadAction = false, startedDownload = 0, downloadSample = null;
+const downloadState = p => p.running ? (p.cancel ? 'Cancelling…' : p.pausing ? 'Pausing…' : 'Downloading')
+  : p.paused ? 'Paused' : p.cancel ? 'Cancelled' : p.error ? 'Failed' : 'Complete';
+function renderDownloads(items) {
+  downloads = items;
+  const active = downloads.some(p => p.running);
+  const pending = downloads.filter(p => p.running || p.paused).length;
+  $('downloads-count').textContent = pending || '';
+  $('get').disabled = active;
+  if (!$('downloads').open) return;
+  const focused = document.activeElement?.dataset.downloadButton;
+  const rows = downloads.map(p => {
+    const row = el('article', 'download-item');
+    const heading = el('header');
+    heading.append(el('strong', '', esc(p.file)), el('span', 'state', esc(tr(downloadState(p)))));
+    const meta = el('p', 'note', esc(p.repo + ' · ' + p.dir));
+    row.append(heading, meta);
+    if (p.total > 0) {
+      const progress = el('progress');
+      progress.max = p.total;
+      progress.value = p.done;
+      progress.setAttribute('aria-label', tr('Model download progress'));
+      const speed = p.running && downloadSample?.id === p.id ? downloadSample.speed : 0;
+      const transfer = [gb(p.done) + ' / ' + gb(p.total)];
+      if (speed > 0) {
+        transfer.push(tr('{speed} MB/s', { speed: (speed / 2 ** 20).toFixed(1) }));
+        transfer.push(tr('About {time} left', { time: secs(Math.max(0, p.total - p.done) / speed) }));
+      }
+      row.append(progress, el('p', 'note', esc(transfer.join(' · '))));
+    }
+    if (p.error) row.append(el('p', 'note bad', esc(p.error)));
+    const actions = el('div', 'row');
+    const button = (action, label, disabled) => {
+      const b = el('button', action === 'cancel' ? 'danger' : '', esc(tr(label)));
+      b.type = 'button';
+      b.disabled = disabled || downloadAction;
+      b.dataset.downloadButton = p.id + '-' + action;
+      b.onclick = () => changeDownload(p.id, action);
+      return b;
+    };
+    if (p.running && !p.cancel) actions.append(button('pause', 'pause', p.pausing));
+    if (p.paused || p.error) actions.append(button('resume', p.paused ? 'resume' : 'retry', active));
+    if ((p.running && !p.cancel) || p.paused) actions.append(button('cancel', 'cancel'));
+    if (actions.children.length) row.append(actions);
+    return row;
+  });
+  $('download-list').replaceChildren(...(rows.length ? rows : [el('p', 'note', esc(tr('No model downloads yet.')))]));
+  if (focused) $('download-list').querySelector('[data-download-button="' + focused + '"]')?.focus({ preventScroll: true });
+}
+async function pollDownloads() {
+  clearTimeout(downloadTimer);
+  if (downloadAction) return;
+  const request = ++downloadRequest;
+  try {
+    const { downloads: items } = await api('/api/downloads');
+    if (request !== downloadRequest) return;
+    const active = items.find(p => p.running && !p.pausing && !p.cancel);
+    if (active) {
+      const now = performance.now(), prev = downloadSample;
+      const speed = prev?.id === active.id && now > prev.now ? (active.done - prev.done) * 1000 / (now - prev.now) : 0;
+      downloadSample = { id: active.id, done: active.done, now, speed };
+    } else downloadSample = null;
+    const finished = items.find(p => downloadState(p) === 'Complete' && (p.id === startedDownload
+      || downloads.some(prev => prev.id === p.id && prev.running)));
+    if (finished) {
+      if (startedDownload === finished.id) {
+        startedDownload = 0;
+        dlnote(tr('{file} is ready in the model list.', { file: finished.file }));
+      }
+      models();
+    }
+    renderDownloads(items);
+  } catch (e) {
+    if (request === downloadRequest && $('downloads').open) hfstatus('download-error', e.message, true);
+  } finally {
+    if (request === downloadRequest && ($('downloads').open || downloads.some(p => p.running))) {
+      downloadTimer = setTimeout(pollDownloads, 1000);
+    }
+  }
+}
+async function changeDownload(id, action) {
+  if (downloadAction) return;
+  downloadAction = true;
+  ++downloadRequest;
+  hfstatus('download-error', '');
+  renderDownloads(downloads);
+  try {
+    const changed = await api('/api/download/' + action, { id });
+    renderDownloads(downloads.map(p => p.id === id ? changed : p));
+  } catch (e) {
+    hfstatus('download-error', e.message, true);
+  } finally {
+    downloadAction = false;
+    renderDownloads(downloads);
+    pollDownloads();
+  }
+}
+function openDownloads() {
+  if (!$('downloads').open) $('downloads').showModal();
+  hfstatus('download-error', '');
+  renderDownloads(downloads);
+  pollDownloads();
+}
+$('open-downloads').onclick = $('hf-downloads').onclick = openDownloads;
+$('dlclose').onclick = () => $('downloads').close();
+$('downloads').addEventListener('click', e => { if (e.target === $('downloads')) $('downloads').close(); });
+
+$('language').onchange = () => {
+  const next = $('language').value;
+  const saved = store.set('language', next);
+  language = next;
+  localize(language);
+  if (!saved) status('Could not save the interface language in this browser.', true);
+  thinkOpts([...$('think').options].map(option => option.value));
+  for (const select of document.querySelectorAll('select')) select.sync?.();
+  for (const id of Object.keys(SHOW)) setv(id, $(id).value);
+  showProfile();
+  resetHfSearch();
+  syncModelsDir();
+  renderDownloads(downloads);
+  cmdRows();
+  cmdShow();
+  if (!busy) show();
+  models();
+  stats();
+  mcpLoad();
+  sbxLoad();
+};
 
 // Server panel, from GET /api/stats (answered even while a reply is being written or a model loads).
 const layers = [['l-sys', 'System prompt'], ['l-cache', 'Reused from before'], ['l-new', 'New prompt'], ['l-reply', 'Reply']];
 function meter(label, used, total, text) {
   const pct = total ? Math.min(100, 100 * used / total) : 0;
-  return `<div class="meter"><div><span>${esc(label)}</span><b>${esc(text)}</b></div><span class="bar"><i class="${pct > 85 ? 'hot' : ''}" style="width:${pct.toFixed(1)}%"></i></span></div>`;
+  return `<div class="meter"><div><span>${esc(tr(label))}</span><b>${esc(text)}</b></div><span class="bar"><i class="${pct > 85 ? 'hot' : ''}" style="width:${pct.toFixed(1)}%"></i></span></div>`;
 }
 let statsTimer = 0, lastStats = null, live = null;   // live: { rate } while a reply streams
 function sbar(s = lastStats) {
@@ -2734,9 +3267,12 @@ async function stats() {
   lastStats = s; sbar(); ctxShow();
   if (firstStats) { models(); $('files').sync(); }   // the fit notes need this computer's memory
   const st = $('state');
-  if (!s) { [st.textContent, st.className] = ['Offline', 'state']; return; }
-  [st.textContent, st.className] = s.loading ? ['Loading', 'state busy'] : s.busy ? [`Writing${s.busy > 1 ? ' ' + s.busy + ' replies' : ''}, ${s.live_tokens} tokens`, 'state busy'] : s.unloaded ? ['Unloaded from memory; next message reloads', 'state'] : s.model ? ['Ready', 'state ready'] : ['No model', 'state'];
-  $('mname').textContent = s.model || 'No model loaded';
+  if (!s) { [st.textContent, st.className] = [tr('Offline'), 'state']; return; }
+  [st.textContent, st.className] = s.loading ? [tr('Loading'), 'state busy']
+    : s.busy ? [tr('Writing ({replies}), {tokens} tokens', { replies: s.busy, tokens: s.live_tokens }), 'state busy']
+    : s.unloaded ? [tr('Unloaded from memory; next message reloads'), 'state']
+    : s.model ? [tr('Ready'), 'state ready'] : [tr('No model'), 'state'];
+  $('mname').textContent = s.model || tr('No model loaded');
   $('minfo').innerHTML = s.model && !s.loading && !s.unloaded ? dl([
     ['Runs on', { cpu: 'Processor', cuda: 'CUDA', vulkan: 'Vulkan' }[s.backend]],
     ['Device', s.device || s.system.cpu],
@@ -2773,7 +3309,7 @@ async function stats() {
     $('sparknote').textContent = sp.length ? `best ${max.toFixed(1)} tokens/s` : '';
   } else {
     $('sample').replaceChildren();
-    $('legend').innerHTML = '<p class="none">Send a message to see how much of the model\'s memory a chat fills.</p>';
+    $('legend').replaceChildren(el('p', 'none', esc(tr('Send a message to see how much of the model\'s memory a chat fills.'))));
     for (const id of ['ctxpct', 'lastat', 'sparknote']) $(id).textContent = '';
     $('dec').textContent = $('ttft').textContent = '–';
     $('lastinfo').innerHTML = $('spark').innerHTML = '';
@@ -2795,7 +3331,7 @@ async function stats() {
     y.ram_total && meter('Memory', y.ram_used, y.ram_total, `${gb(y.ram_used)} of ${gb(y.ram_total)}`),
     y.rss && y.ram_total && meter('Used by RustingStrata', y.rss, y.ram_total, gb(y.rss)),
     s.vram && meter('Graphics memory', s.vram[0], s.vram[1], `${gb(s.vram[0])} of ${gb(s.vram[1])}`),
-  ].filter(Boolean).join('') || '<p class="none">Not available on this system.</p>';
+  ].filter(Boolean).join('') || `<p class="none">${esc(tr('Not available on this system.'))}</p>`;
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) stats(); });
 
@@ -2972,17 +3508,10 @@ function selftest() {
     }],
     ['autocompact threshold', () => !autoDue(null, true, 80) && !autoDue({ pct: 79.9 }, true, 80) && autoDue({ pct: 80 }, true, 80) && !autoDue({ pct: 95 }, false, 80)
       && ctxUse({ nodes: [{ nid: 1, used: 500 }], leaf: 1 }, 1000).pct === 50 && ctxUse({ nodes: [{ nid: 1 }], leaf: 1 }, 1000) === null],
-    ['load options', () => {
-      const ids = ['emmproj', 'eple', 'ecache', 'emargin'], was = ids.map(i => [$(i).value, $(i).dataset.dirty]);
-      try {
-        setv('emargin', '512,256');
-        const shown = $('emargin').type === 'text' && $('emargin').value === '512,256';
-        $('emmproj').value = ' "/m/mmproj.gguf" '; $('eple').value = ''; $('ecache').value = ''; $('emargin').value = ' 0:512,1:256 ';
-        for (const i of ids) $(i).dataset.dirty = 1;
-        const o = engineOpts();
-        return shown && o.mmproj === '/m/mmproj.gguf' && o.ple === '' && !('cache_ram' in o) && o.vram_margin === '0:512,1:256';
-      } finally { ids.forEach((i, k) => { $(i).value = was[k][0]; if (was[k][1]) $(i).dataset.dirty = was[k][1]; else delete $(i).dataset.dirty; }); }
-    }],
+    ['load profile values', () => profileValue('emmproj', ' "/m/mmproj.gguf" ') === '/m/mmproj.gguf'
+      && profileValue('eple', '') === '' && profileValue('emargin', ' 0:512,1:256 ') === '0:512,1:256'
+      && profileValue('echunk', 'dynamic') === 'dynamic' && profileValue('echunk', '384') === 384
+      && profileValue('egraph', 'false') === false && profileValue('eunload', '0') === 0],
     ['max tokens cut notice', () => {
       const th = { role: 'assistant', think: 'working...', content: '', finish: 'length', set: { max_tokens: 4096 } };
       const ans = { role: 'assistant', think: '', content: 'partial', finish: 'length', limit: 8192, set: { max_tokens: 4096 } };
@@ -3014,7 +3543,7 @@ if (location.hash === '#selftest') selftest();
 show();
 if (matchMedia('(min-width: 1100px)').matches && DOCK[store.get('dock', '')]) dock(store.get('dock', ''));   // the panel open last time
 models();
-poll(true);
+pollDownloads();
 stats();
 mcpLoad();
 sbxLoad();
