@@ -1,23 +1,50 @@
-# Catches platform link errors before a release tag: the Windows build only ran on tags (issue #21).
 name: ci
 on:
   push:
-    branches: [main]
+    branches: [main, codex/model-management]
   pull_request:
+  workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-latest]
+        include:
+          - os: ubuntu-22.04
+            cpu: x86-64-v3
+            asset: rustingstrata-linux-x86_64.tar.gz
+          - os: windows-latest
+            cpu: x86-64-v3
+            asset: rustingstrata-windows-x86_64.zip
+          - os: macos-15
+            cpu: generic
+            asset: rustingstrata-macos-arm64.tar.gz
     runs-on: ${{ matrix.os }}
     env:
-      RUSTFLAGS: -C target-cpu=x86-64-v3
+      RUSTFLAGS: -C target-cpu=${{ matrix.cpu }}
       CARGO_PROFILE_RELEASE_DEBUG: '0'
+      ASSET: ${{ matrix.asset }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - run: rustup update stable
-      - run: cargo build --release --locked
+      - run: cargo build --release --locked --bin rustingstrata
+      - name: Check executable
+        shell: bash
+        run: ./target/release/rustingstrata --version
+      - name: Package Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path target/release/rustingstrata.exe, LICENSE.md, NOTICE.md -DestinationPath $env:ASSET
+      - name: Package Linux or macOS
+        if: runner.os != 'Windows'
+        run: tar -czf "$ASSET" LICENSE.md NOTICE.md -C target/release rustingstrata
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ matrix.asset }}
+          archive: false
+          if-no-files-found: error
