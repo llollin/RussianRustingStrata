@@ -92,7 +92,7 @@ pub fn read_request_limited(r: &mut impl BufRead, max_body: usize, big: &dyn Fn(
             "x-api-key" if auth.is_empty() => auth = format!("Bearer {v}"),
             "content-type" => {
                 let ty = v.split(';').next().unwrap_or_default().trim();
-                json = v.starts_with("application/json");
+                json = ty.eq_ignore_ascii_case("application/json");
                 form = ty.eq_ignore_ascii_case("application/x-www-form-urlencoded");
             }
             "forwarded" | "x-real-ip" => proxied = true,
@@ -588,19 +588,23 @@ pub fn list_models(dir: &Path) -> Vec<(String, PathBuf, u64)> {
     out
 }
 
-/// Whether the GGUF at `p` is a model to load, not a file that only `--lora` (`general.type` "adapter") or
-/// `--draft-model` (a DFlash drafter) or `--mtp-model` (an MTP head) takes: the list leaves those out (issue #211).
+/// Whether the GGUF at `p` is a supported model to load, not a file that only `--lora` (`general.type` "adapter"),
+/// `--mmproj` (`general.type` "mmproj"), `--draft-model` (a DFlash drafter), or `--mtp-model` (an MTP head) takes,
+/// nor an architecture or tokenizer `serve` cannot load (issues #211, #473).
 /// A file whose header does not read stays listed, so loading it says why.
 fn loads(p: &Path) -> bool {
     let Ok(g) = crate::gguf::Gguf::head(p) else { return true };
     let s = |k| g.meta.get(k).and_then(|v| v.as_str());
-    s("general.type") != Some("adapter") && s("general.architecture") != Some("dflash") && !g.is_mtp_head()
+    g.meta.get("general.type").is_none_or(|v| v.as_str() == Some("model"))
+        && s("general.architecture").is_some_and(crate::config::is_supported_arch)
+        && crate::tokenizer::Tokenizer::supports_gguf(&g)
+        && !g.is_mtp_head()
 }
 
 /// GGUF models that the Hugging Face hub cache (`hf download`, `huggingface_hub`, llama.cpp `-hf`) and llama.cpp's
 /// own cache already hold, so the page offers them without a second download. Hub repos appear as
-/// `hf/<org>/<repo>/<file>` from the snapshot that `refs/main` names (else the newest one); llama.cpp's cache as
-/// `llama.cpp/<file>`.
+/// `hf/<org>/<repo>/<file>` preferring `refs/main` and falling through newer snapshots so files downloaded across
+/// commits are all offered once each; llama.cpp's cache appears as `llama.cpp/<file>`.
 pub fn cached_models() -> Vec<(String, PathBuf, u64)> {
     let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
     let home = env("HOME").or_else(|| env("USERPROFILE")).unwrap_or_default();
@@ -613,17 +617,42 @@ pub fn cached_models() -> Vec<(String, PathBuf, u64)> {
 }
 
 /// The models of a Hugging Face hub cache folder (`cached_models`).
+/// Scans `refs/main` first when valid, then remaining snapshot directories newest-first by mtime, keeping
+/// the first complete, loadable model seen for each relative file path so incomplete or multi-commit
+/// snapshots neither hide nor duplicate cached models (issue #473).
 pub fn hub_models(hub: &Path) -> Vec<(String, PathBuf, u64)> {
     let mut out = Vec::new();
     for repo in std::fs::read_dir(hub).into_iter().flatten().flatten().map(|e| e.path()) {
         let Some(name) = repo.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("models--")) else { continue };
         let snaps = repo.join("snapshots");
-        let snap = std::fs::read_to_string(repo.join("refs/main")).ok().map(|h| snaps.join(h.trim())).filter(|p| p.is_dir())
-            .or_else(|| std::fs::read_dir(&snaps).ok()?.flatten().map(|e| e.path())
-                .max_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok()));
-        let Some(snap) = snap else { continue };
-        out.extend(list_models(&snap).into_iter().map(|(id, p, n)| (format!("hf/{}/{id}", name.replacen("--", "/", 1)), p, n)));
+        let main = std::fs::read_to_string(repo.join("refs/main")).ok()
+            .and_then(|h| {
+                let h = h.trim();
+                let mut cs = Path::new(h).components();
+                matches!((cs.next(), cs.next()), (Some(std::path::Component::Normal(_)), None)).then(|| snaps.join(h))
+            })
+            .filter(|p| p.is_dir());
+        let mut dirs: Vec<_> = std::fs::read_dir(&snaps).into_iter().flatten().flatten()
+            .map(|e| e.path()).filter(|p| p.is_dir() && main.as_ref() != Some(p))
+            .collect();
+        dirs.sort_by(|a, b| {
+            let mt = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+            mt(b).cmp(&mt(a)).then_with(|| b.file_name().cmp(&a.file_name()))
+        });
+        let prefix = name.replacen("--", "/", 1);
+        let mut seen = std::collections::HashSet::new();
+        let mut found = Vec::new();
+        for snap in main.into_iter().chain(dirs) {
+            for (id, p, n) in list_models(&snap) {
+                if seen.insert(id.clone()) {
+                    found.push((format!("hf/{prefix}/{id}"), p, n));
+                }
+            }
+        }
+        found.sort();
+        out.extend(found);
     }
+    out.sort();
     out
 }
 
@@ -700,8 +729,15 @@ pub struct ChatRequest {
     /// Tool definitions as the template prints them (`chat::tool_def`).
     pub tools: Vec<Json>,
     /// Whether to look for tool calls in the reply (`tool_choice` other than "none"). "required" and a named
-    /// function are not enforced: the model may still answer in text.
+    /// function are enforced only by the families that read `tool_required` (NemoChonk Nano); the others may still
+    /// answer in text.
     pub tool_calls: bool,
+    /// `tool_choice` "required" or a named function, and that function's name: the families that enforce it make the
+    /// reply a tool call.
+    pub tool_required: bool,
+    pub tool_name: Option<String>,
+    /// `parallel_tool_calls` (default true); false keeps the first call of a reply (the families that read it).
+    pub parallel_tool_calls: bool,
     pub max_tokens: Option<usize>,
     pub stream: bool,
     pub include_usage: bool,
@@ -756,6 +792,8 @@ pub fn chat_request(body: &[u8]) -> anyhow::Result<ChatRequest> {
         Value::Object(o) if o.get("type").and_then(Value::as_str) == Some("function") => true,
         _ => bail!("tool_choice must be \"auto\", \"required\", \"none\" or a function"),
     };
+    let tool_required = v["tool_choice"].as_str() == Some("required") || v["tool_choice"].is_object();
+    let tool_name = v["tool_choice"]["function"]["name"].as_str().map(str::to_string);
     // Optional fields: absent or null means the default, anything else must be valid.
     let int = |k: &str, min: u64| match &v[k] {
         Value::Null => Ok(None),
@@ -763,7 +801,8 @@ pub fn chat_request(body: &[u8]) -> anyhow::Result<ChatRequest> {
     };
     let num = |k: &str, ok: fn(f64) -> bool, want: &str| match &v[k] {
         Value::Null => Ok(None),
-        x => x.as_f64().filter(|&f| ok(f)).map(|f| Some(f as f32)).with_context(|| format!("{k} must be {want}")),
+        x => x.as_f64().filter(|&f| ok(f)).map(|f| f as f32)
+            .filter(|&f| f.is_finite() && ok(f64::from(f))).map(Some).with_context(|| format!("{k} must be {want}")),
     };
     let max_tokens = int("max_completion_tokens", 1)?.or(int("max_tokens", 1)?).map(|n| n as usize);
     if int("n", 1)?.is_some_and(|n| n != 1) { bail!("only n = 1 is supported"); }
@@ -818,7 +857,7 @@ pub fn chat_request(body: &[u8]) -> anyhow::Result<ChatRequest> {
             x => Some(x.as_u64().context("chat_template_kwargs.thinking_budget must be an integer >= 0")? as usize),
         },
     };
-    Ok(ChatRequest { messages, tools, tool_calls, max_tokens, stream: v["stream"].as_bool().unwrap_or(false), include_usage, think, reasoning_effort, thinking_budget,
+    Ok(ChatRequest { messages, tools, tool_calls, tool_required, tool_name, parallel_tool_calls: v["parallel_tool_calls"].as_bool().unwrap_or(true), max_tokens, stream: v["stream"].as_bool().unwrap_or(false), include_usage, think, reasoning_effort, thinking_budget,
         preserve_thinking: v["chat_template_kwargs"]["preserve_thinking"].as_bool(),
         temperature: num("temperature", |f| f >= 0.0, "a number >= 0")?, think_temperature: num("think_temperature", |f| f >= 0.0, "a number >= 0")?, answer_temperature: num("answer_temperature", |f| f >= 0.0, "a number >= 0")?, top_k: int("top_k", 0)?.map(|n| n as usize),
         top_p: num("top_p", |f| f > 0.0 && f <= 1.0, "a number in (0, 1]")?,
@@ -855,7 +894,70 @@ impl ChatRequest {
     pub fn drop_sampling(&mut self) {
         (self.temperature, self.top_k, self.top_p, self.min_p, self.presence_penalty, self.frequency_penalty, self.repeat_penalty,
             self.penalty_last_n, self.dry_multiplier, self.dry_base, self.dry_allowed_length) = Default::default();
+        (self.think_temperature, self.answer_temperature) = Default::default();
     }
+
+    /// `serve --router`: forget the request's sampling fields for the flags (`temp`, `top_k`, ...) the router file set.
+    pub fn drop_sampling_of(&mut self, flags: &[String]) {
+        for f in flags {
+            match f.as_str() {
+                "temp" => self.temperature = None,
+                "think_temp" => self.think_temperature = None,
+                "answer_temp" => self.answer_temperature = None,
+                "top_k" => self.top_k = None,
+                "top_p" => self.top_p = None,
+                "min_p" => self.min_p = None,
+                "presence_penalty" => self.presence_penalty = None,
+                "frequency_penalty" => self.frequency_penalty = None,
+                "repeat_penalty" => self.repeat_penalty = None,
+                "penalty_last_n" => self.penalty_last_n = None,
+                "dry_multiplier" => self.dry_multiplier = None,
+                "dry_base" => self.dry_base = None,
+                "dry_allowed_length" => self.dry_allowed_length = None,
+                _ => {}
+            }
+        }
+    }
+}
+
+/// `GET /slots` as `who` may see it: an admin key (or no keys at all) gets every slot, a customer key only the
+/// slots it owns, so it cannot read another key's owner id or cached prompt length.
+pub fn slots_for(mut v: serde_json::Value, who: Option<&Who>) -> serde_json::Value {
+    if who.is_some_and(|w| w.admin) { return v; }
+    let id = who.map_or(u64::MAX, |w| w.id);
+    if let Some(a) = v["slots"].as_array_mut() { a.retain(|x| x["owner"].as_u64() == Some(id)); }
+    v
+}
+
+/// Inline `GET /slots` answer from the model thread's last snapshot (used at `--parallel 1` on the connection thread
+/// so polling does not queue behind an active reply). Matches `handle()`'s status codes: 503 while no model is loaded,
+/// loading or auto-unloaded, 501 when a loaded CPU/own-backend model exposes no slot state, and 200 otherwise.
+pub fn inline_slots_reply(st: &Stats, who: Option<&Who>) -> (&'static str, Value) {
+    if st.model.is_none() || st.loading || st.unloaded {
+        return ("503 Service Unavailable", serde_json::json!({"error": {"message": "no model loaded", "type": "server_error"}}));
+    }
+    if st.slot_list.is_empty() {
+        return ("501 Not Implemented", serde_json::json!({"error": {"message": "slot state is not available for this model", "type": "not_supported_error"}}));
+    }
+    let mut slots = st.slot_list.clone();
+    // One slot at `--parallel 1`: busy while a reply runs.
+    if let Some(l) = slots.last_mut() { l.is_processing = st.busy > 0; }
+    ("200 OK", slots_for(serde_json::json!({"slots": slots, "n_slots": slots.len()}), who))
+}
+
+/// One slot's llama-server `/slots` record, published by the model thread into `Stats` so a connection thread can
+/// answer `GET /slots` without queueing behind an in-flight generation (gputaskman polls it; at `--parallel 1` the
+/// model thread is busy generating, so a `/slots` that enqueued would block until the reply finishes).
+#[derive(Clone, serde::Serialize)]
+pub struct SlotSnapshot {
+    pub id: usize,
+    pub n_ctx: usize,
+    pub is_processing: bool,
+    pub n_ctx_processed: usize,
+    pub n_cache_tokens: usize,
+    pub owner: u64,
+    pub search_start: u64,
+    pub n_evaluated_tokens: u64,
 }
 
 /// What the chat page's side panel shows about the server, kept by the request loop and answered by the reader
@@ -897,6 +999,11 @@ pub struct Stats {
     /// Replies being generated, and their tokens so far.
     pub busy: usize,
     pub live_tokens: usize,
+    /// Every slot's llama-server record, published by the model thread (`publish_slots`) so a connection thread can
+    /// answer `GET /slots` from shared state without queueing behind an in-flight generation. `None` before a model
+    /// loads. Kept out of the `/api/stats` JSON (the panel reads `slots` for the count alone); only `/slots` reads it.
+    #[serde(skip)]
+    pub slot_list: Vec<SlotSnapshot>,
     /// "idle", "loading" (a model loads), "reading" (a prompt prefills) or "generating" (a reply decodes).
     pub state: &'static str,
     /// Prompt tokens of the newest in-flight request, how many the model actually processed (prefix-cache hits
@@ -1094,6 +1201,7 @@ impl Default for Stats {
             model: None, file: String::new(), loading: false, unloaded: false, backend: String::new(),
             device: String::new(), ctx: 0, ctx_train: None, slots: 0, own: false, efforts: Vec::new(),
             vram: None, ram_cap: None, experts: None, drafts: None, draft_kind: None, busy: 0, live_tokens: 0,
+            slot_list: Vec::new(),
             state: "idle", live_prompt: 0, live_prompt_read: 0, live_prefill_tok_s: 0.0,
             prefill_base: 0, prefill_started: None,
             requests: 0, prompt_tokens: 0, cached_tokens: 0, completion_tokens: 0, recent: Default::default(),
@@ -1446,6 +1554,7 @@ mod messages_tests {
             assert_eq!((q.reasoning_effort.as_deref(), q.think), (None, Some(false)));
             assert_eq!(crate::inkling2::chat::parse_effort(q.reasoning_effort.as_deref(), q.think, true).unwrap(), "0");
             assert_eq!(crate::kolibri::chat::effort(q.think, q.reasoning_effort.as_deref()), "none");
+            assert_eq!(crate::nemochonk::chat::effort(q.think, q.reasoning_effort.as_deref()), "low");
         }
 
         // Request explicitly turns thinking on: server default none/off/0 must not force thinking back off.
@@ -1460,6 +1569,7 @@ mod messages_tests {
                 assert_eq!(q4_think, Some(true), "Qwen4 with server default {srv}");
                 assert_eq!(crate::inkling2::chat::parse_effort(q.reasoning_effort.as_deref(), q.think, false).unwrap(), "0.9", "Inkling 2 with server default {srv}");
                 assert_eq!(crate::kolibri::chat::effort(q.think, q.reasoning_effort.as_deref()), "high", "Kolibri with server default {srv}");
+                assert_eq!(crate::nemochonk::chat::effort(q.think, q.reasoning_effort.as_deref()), "high", "NemoChonk with server default {srv}");
             }
         }
 

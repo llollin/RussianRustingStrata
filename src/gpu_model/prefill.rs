@@ -4,7 +4,6 @@
 
 use super::{Ffn, GpuModel, HcAt, Mixer};
 use anyhow::Context;
-use crate::cpu_worker::TMAX;
 use crate::backend::{BATCHED, Backend, Buf, GEMM_BM, MOE_GATE_X, SAME_X};
 use crate::expert_cache::{ExpertCache, MATS};
 use crate::model::Model;
@@ -16,7 +15,7 @@ use super::pf_prof::{self, Pp};
 #[derive(Default)]
 pub(super) struct HandOut {
     buf: Option<Box<dyn crate::backend::SharedHost>>,
-    xs: Vec<f32>,
+    pub(super) xs: Vec<f32>,
     pe: Vec<f32>,
     n: usize,
 }
@@ -100,15 +99,13 @@ pub(super) struct Scratch {
     feat: Option<Buf>,
     /// `[chunk, n_ids * n_embd]` post-layer hidden states captured for DFlash `target_layer_ids`.
     dflash_feat: Option<Buf>,
-    /// `[chunk, n_embd]` hc stream mean (hc targets), input to the DFlash capture.
-    dflash_mean: Option<Buf>,
     /// ids | xrow | inv, `chunk * k` each.
     ints: Buf,
     tiles: Buf,
     staging: Buf,
 }
 
-struct Plan { lay: Lay, total: usize, feat: usize, dflash_feat: usize, dflash_mean: usize, ints: usize, tiles: usize, staging: usize }
+struct Plan { lay: Lay, total: usize, feat: usize, dflash_feat: usize, ints: usize, tiles: usize, staging: usize }
 
 fn plan(m: &Model, chunk: usize) -> Plan {
     let c = &m.cfg;
@@ -167,7 +164,6 @@ fn plan(m: &Model, chunk: usize) -> Plan {
         total,
         feat: if c.eagle3.is_some() { 3 * ne * chunk } else { 0 },
         dflash_feat: c.dflash.as_ref().map_or(0, |dc| dc.target_layer_ids.len() * ne * chunk),
-        dflash_mean: if c.dflash.is_some() && c.hc_n > 0 { ne * chunk } else { 0 },
         ints: 4 * chunk * k,
         tiles: 2 * n_tiles,
         staging: if c.is_moe() { STAGE_GROUPS * STAGE * stage_bytes } else { 0 },
@@ -193,7 +189,6 @@ impl Scratch {
             slab,
             feat: (p.feat > 0).then(|| gpu.zeros::<f32>(p.feat)).transpose()?,
             dflash_feat: (p.dflash_feat > 0).then(|| gpu.zeros::<f32>(p.dflash_feat)).transpose()?,
-            dflash_mean: (p.dflash_mean > 0).then(|| gpu.zeros::<f32>(p.dflash_mean)).transpose()?,
             ints: gpu.zeros::<i32>(p.ints)?, tiles: gpu.zeros::<u64>(p.tiles)?,
             staging: gpu.zeros::<u8>(p.staging)?,
         })
@@ -203,7 +198,7 @@ impl Scratch {
 
     pub fn bytes_for(m: &Model, chunk: usize) -> usize {
         let p = plan(m, chunk);
-        4 * (p.total + p.feat + p.dflash_feat + p.dflash_mean + p.ints) + 8 * p.tiles + p.staging
+        4 * (p.total + p.feat + p.dflash_feat + p.ints) + 8 * p.tiles + p.staging
     }
 
     pub fn extra_bytes(m: &Model, chunk: usize) -> usize { Scratch::bytes_for(m, chunk) - Scratch::slab_bytes(m, chunk) }
@@ -222,7 +217,6 @@ impl Scratch {
         self.slab.len()
             + self.feat.as_ref().map_or(0, Buf::len)
             + self.dflash_feat.as_ref().map_or(0, Buf::len)
-            + self.dflash_mean.as_ref().map_or(0, Buf::len)
             + self.ints.len()
             + self.tiles.len()
             + self.staging.len()
@@ -708,7 +702,7 @@ impl GpuModel<'_> {
 
     /// `prefill_chunk` on this part only. With `out`, the hidden rows and PLE input this part leaves for the next
     /// part are returned there instead of being handed to `next` (the pipelined prefill hands them on itself).
-    fn prefill_chunk_to(&mut self, toks: &[u32], input: Option<(&[f32], &[f32])>, rows: Option<(&[usize], usize)>,
+    pub(super) fn prefill_chunk_to(&mut self, toks: &[u32], input: Option<(&[f32], &[f32])>, rows: Option<(&[usize], usize)>,
                         out: Option<&mut HandOut>) -> anyhow::Result<()> {
         let chunk = match self.pf.as_ref() { Some(p) => p.chunk, None => anyhow::bail!("prefill pass without a prefill buffer") };
         anyhow::ensure!(toks.len() <= chunk, "prefill pass of {} tokens into a buffer of {chunk}", toks.len());
@@ -731,22 +725,14 @@ impl GpuModel<'_> {
                 // the head part, outside its GPU work, and set the whole pipeline's pace.
                 use rayon::prelude::*;
                 let (m, ne) = (&self.m, self.m.cfg.n_embd);
-                let pe: Vec<f32> = match self.ple_ring.is_some() {
-                    false => Vec::new(),
-                    true => {
-                        let (d, heads) = (self.m.cfg.n_embd_ple, self.m.cfg.n_embd / self.m.cfg.n_embd_ple);
-                        let rows: Vec<Vec<u64>> = toks.iter().map(|&tk| self.m.ple_rows(&mut self.ple_prev, tk)).collect();
-                        let mut pe = vec![0f32; toks.len() * d * heads];
-                        pe.par_chunks_mut(d * heads).zip(rows.par_iter()).for_each(|(o, rs)| self.m.ple_read(rs, o));
-                        pe
-                    }
-                };
+                let pe = if self.ple_ring.is_some() { m.ple_batch(&mut self.ple_prev, toks) } else { Vec::new() };
                 let mut e = vec![0f32; toks.len() * ne * hcn];
                 e.par_chunks_mut(ne * hcn).zip(toks.par_iter()).for_each(|(o, &tk)| {
                     let (first, rest) = o.split_at_mut(ne);
                     m.embed_into(tk, first);
                     for h in rest.chunks_mut(ne) { h.copy_from_slice(first); }
                 });
+                for r in &mut self.rpc { r.prefill(self.pos, toks, &mut e)?; }
                 owned = (e, pe);
                 (&owned.0, &owned.1)
             }
@@ -771,21 +757,16 @@ impl GpuModel<'_> {
         let at = |o: usize| base + 4 * o as u64;
         let l = &pf.lay;
         let (x, h) = (at(0), at(l.h));
-        let ha = HcAt { xn: at(l.xn), lo: at(l.lo), hg: at(l.hg), inj: at(l.inj), h, hq: 0, emb: at(l.emb), pk: at(l.pk), pq: at(l.pq), pg: at(l.pg),
+        let ha = HcAt { xn: at(l.xn), xnq: 0, lo: at(l.lo), hg: at(l.hg), inj: at(l.inj), h, hq: 0, emb: at(l.emb), pk: at(l.pk), pq: at(l.pq), pg: at(l.pg),
                         pn: at(l.pn), pv: at(l.pv), gemm: true };
         let (dk, nk, nv) = (c.ssm_d_state, c.ssm_n_group, c.ssm_dt_rank);
         let (dv, channels) = (c.ssm_dv(), c.ssm_d_inner + 2 * nk * dk);
         let (hd, nh, nkv) = (c.head_dim, c.n_head, c.n_head_kv);
         let kv = nkv * hd;
-        // The QSA rows of this chunk are cell lists and the gather kernel attends them, from `QSA_GATHER_MIN` prompt
-        // positions on (a shorter prompt is faster on the tile sweep). `STRATA_QSA_GATHER=N` moves the threshold and
-        // `STRATA_QSA_GATHER=0` turns the gather off; that switch is the same-binary A/B instrument. A backend without
-        // a gather launch (Vulkan, CUDA) keeps the sweep at every depth, as with `STRATA_QSA_GATHER=0`.
-        let gather = self.gpu.has_qsa_gather() && match std::env::var("STRATA_QSA_GATHER").ok().and_then(|v| v.trim().parse::<usize>().ok()) {
-            Some(0) => false,
-            Some(n) => self.pos + t >= n,
-            None => self.pos + t >= super::QSA_GATHER_MIN,
-        } && self.kv_window().0 == 0;  // the gather kernel has no window: a windowed slot takes the mask path
+        // QSA gather is selected per eligible prompt position. CUDA exposes an explicit threshold opt-in;
+        // other supported backends retain their existing STRATA_QSA_GATHER/default policy.
+        let gather = self.gpu.qsa_gather_min().is_some_and(|n| self.pos + t >= n)
+            && self.kv_window().0 == 0;  // the gather kernel has no window: a windowed slot takes the mask path
         // The draft head runs as one more layer on the chunk while it is in step with the main model.
         // Skip during M-RoPE image chunks (matching `step_embed`, which does not feed placeholder tokens to MTP).
         let fill = self.mtp_synced() && self.pf_mrope.is_none();
@@ -1105,10 +1086,10 @@ impl GpuModel<'_> {
                                     let rows = super::QSA_ROWS.min(t - r0);
                                     if gather {
                                         g.qsa_select(iqn + (4 * r0 * nq) as u64, a.pool[self.cur].addr(), b.score.addr(), b.sel.addr() + (4 * r0 * b.sst) as u64,
-                                                     0, step, r0, rows, b.nbs, b.top, b.sst, 0, kw)?;
+                                                     0, step, r0, rows, b.nbs, b.top, b.sst, 0, kw, false)?;
                                     } else {
                                         g.qsa_select(iqn + (4 * r0 * nq) as u64, a.pool[self.cur].addr(), b.score.addr(), 0, b.mask.addr() + (4 * r0 * b.mw) as u64,
-                                                     step, r0, rows, b.nbs, b.top, 0, b.mw, kw)?;
+                                                     step, r0, rows, b.nbs, b.top, 0, b.mw, kw, false)?;
                                     }
                                 }
                                 pp.mark(&**g, pf_prof::QSA_SEL)?;
@@ -1505,26 +1486,7 @@ impl GpuModel<'_> {
             if il < c.n_layer {
                 if let (Some(dff), Some(df)) = (&pf.dflash_feat, self.dflash.as_ref()) {
                     if let Some(idx) = df.cfg.target_layer_ids.iter().position(|&tl| tl == il) {
-                        let n_ids = df.cfg.target_layer_ids.len();
-                        // hc targets (qwen4exp): collapse the hc streams to their plain mean first
-                        // (mirrors llama.cpp's hc_stream_mean); see the step-side note. hc_mix's gate
-                        // buffer holds TMAX rows, so tile over TMAX-position blocks.
-                        if c.hc_n > 0 {
-                            let dfm = pf.dflash_mean.as_ref().expect("dflash_mean with hc");
-                            let mut done = 0;
-                            while done < t {
-                                let rows = (t - done).min(TMAX);
-                                g.hc_mix(pf.slab.addr() + 4 * (done * c.hc_n * ne) as u64, df.dfg.addr(), dfm.addr() + 4 * (done * ne) as u64, ne, c.hc_n, rows)?;
-                                for r in 0..rows {
-                                    g.dtod(dfm, 4 * (done + r) * ne, dff, 4 * ((done + r) * n_ids + idx) * ne, 4 * ne)?;
-                                }
-                                done += rows;
-                            }
-                        } else {
-                            for r in 0..t {
-                                g.dtod(&pf.slab, 4 * r * ne, dff, 4 * (r * n_ids + idx) * ne, 4 * ne)?;
-                            }
-                        }
+                        g.dflash_capture(&pf.slab, dff, &df.dfg, &df.dfm, ne, c.hc_n, t, idx, df.cfg.target_layer_ids.len())?;
                     }
                 }
             }
@@ -2223,6 +2185,72 @@ mod tests {
             assert_eq!(reused_b, 3, "Model B must reuse its own cached prefix after Model A reloaded");
         }
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn prompt_cache_keeps_the_history_before_a_kept_reply() {
+        // A kept reply's state supersedes the state at the end of its history, but a next turn that renders the
+        // reply differently (its reasoning dropped) continues only that history. In memory the stash serves it;
+        // after a restart the prompt cache file must too.
+        let path = write_tiny_mtp_gguf("pc_stash", 0);
+        let gg = Gguf::open(&path.0).unwrap();
+        let m = Model::load(&gg).unwrap();
+        let dir = std::env::temp_dir().join(format!("strata_pc_stash_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join("stash.stratapc");
+        {
+            let mut gm = GpuModel::load(&m, StubBackend::new(), 64, 4, 0, 0).unwrap();
+            gm.short = 1;
+            gm.cache_ram = 8 << 20;
+            gm.load_prompt_cache(&file).unwrap();
+            // History [1, 2, 3] (kept), generation prompt [4], then a reply token 5 kept as the saved state.
+            let (_, reused) = gm.prefill_cached(&[1, 2, 3, 4], 0, 3).unwrap();
+            assert_eq!(reused, 0);
+            gm.prefill(&[5]).unwrap();
+            gm.save_reply_state(0).unwrap();
+            (gm.saved_ids, gm.saved_owner, gm.reply_kept) = (vec![1, 2, 3, 4, 5], gm.owner, true);
+            gm.sync_saved_to_prompt_cache().unwrap();
+        }
+        let mut gm = GpuModel::load(&m, StubBackend::new(), 64, 4, 0, 0).unwrap();
+        gm.short = 1;
+        gm.cache_ram = 8 << 20;
+        gm.load_prompt_cache(&file).unwrap();
+        // The next turn renders the reply as 6, not 5: only the history before it is a prefix.
+        let (_, reused) = gm.prefill_cached(&[1, 2, 3, 6, 7, 8], 0, 5).unwrap();
+        assert_eq!(reused, 3, "the history before the kept reply must survive a restart");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn prompt_cache_keeps_the_reply_when_cache_ram_holds_one_state() {
+        // `--cache-ram` room for the kept reply's state but not for it and the history before it as well: the reply
+        // stays parked (and in the file), the history is left out, rather than the history pushing the reply out.
+        let path = write_tiny_mtp_gguf("pc_evict", 0);
+        let gg = Gguf::open(&path.0).unwrap();
+        let m = Model::load(&gg).unwrap();
+        let dir = std::env::temp_dir().join(format!("strata_pc_evict_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join("evict.stratapc");
+        let mut gm = GpuModel::load(&m, StubBackend::new(), 64, 4, 0, 0).unwrap();
+        gm.short = 1;
+        gm.cache_ram = 8 << 20;
+        gm.load_prompt_cache(&file).unwrap();
+        gm.prefill_cached(&[1, 2, 3, 4], 0, 3).unwrap();
+        gm.prefill(&[5]).unwrap();
+        gm.save_reply_state(0).unwrap();
+        (gm.saved_ids, gm.saved_owner, gm.reply_kept) = (vec![1, 2, 3, 4, 5], gm.owner, true);
+        let reply = gm.snapshot_saved(usize::MAX).unwrap().unwrap();
+        let stash = gm.stash_parked(&reply).unwrap().unwrap();
+        gm.cache_ram = reply.bytes() + stash.bytes() - 1;
+        gm.sync_saved_to_prompt_cache().unwrap();
+        assert!(gm.parked.iter().any(|p| p.ids == [1, 2, 3, 4, 5]), "the kept reply's state must stay parked");
+        let mut gm2 = GpuModel::load(&m, StubBackend::new(), 64, 4, 0, 0).unwrap();
+        gm2.short = 1;
+        gm2.cache_ram = 8 << 20;
+        gm2.load_prompt_cache(&file).unwrap();
+        let (_, reused) = gm2.prefill_cached(&[1, 2, 3, 4, 5, 6, 7], 0, 6).unwrap();
+        assert_eq!(reused, 5, "a turn that keeps the reply continues its state after a restart");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

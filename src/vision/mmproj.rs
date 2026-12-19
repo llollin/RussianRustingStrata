@@ -9,7 +9,7 @@ use std::path::Path;
 
 /// The projector graph named by `clip.projector_type`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ProjectorKind { Qwen3Vl, Gemma4V, Gemma4Uv, Glm4V, Inkling2V }
+pub enum ProjectorKind { Qwen3Vl, Gemma4V, Gemma4Uv, Glm4V, Inkling2V, DeepSeek41V }
 
 impl ProjectorKind {
     pub fn from_name(s: &str) -> Option<Self> {
@@ -19,6 +19,7 @@ impl ProjectorKind {
             "gemma4uv" => Self::Gemma4Uv,
             "glm4v" => Self::Glm4V,
             "inkling2v" => Self::Inkling2V,
+            "deepseek41v" => Self::DeepSeek41V,
             _ => return None,
         })
     }
@@ -30,7 +31,7 @@ pub enum FfnKind { Gelu, GeluErf, GeluQuick, Silu }
 
 /// How patches become image tokens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MergeKind { SpatialReorder, AvgPool, PatchConv, None }
+pub enum MergeKind { SpatialReorder, AvgPool, PatchConv, Unfold, None }
 
 #[derive(Clone, Debug)]
 pub struct ClipConfig {
@@ -86,7 +87,7 @@ impl ClipConfig {
         let mut patch_size = u("clip.vision.patch_size")?;
         let mut n_merge = match kind {
             ProjectorKind::Qwen3Vl | ProjectorKind::Glm4V | ProjectorKind::Inkling2V => opt_u("clip.vision.spatial_merge_size").unwrap_or(2),
-            ProjectorKind::Gemma4V | ProjectorKind::Gemma4Uv => opt_u("clip.vision.projector.scale_factor").unwrap_or(3),
+            ProjectorKind::Gemma4V | ProjectorKind::Gemma4Uv | ProjectorKind::DeepSeek41V => opt_u("clip.vision.projector.scale_factor").unwrap_or(3),
         };
         if kind == ProjectorKind::Gemma4Uv {
             // The unified variant folds the 3x3 merge into a larger conv patch and has no separate merge.
@@ -113,11 +114,13 @@ impl ClipConfig {
             ProjectorKind::Gemma4V => (true, MergeKind::AvgPool, 100.0),
             ProjectorKind::Gemma4Uv => (true, MergeKind::None, 100.0),
             ProjectorKind::Glm4V => (true, MergeKind::PatchConv, 10_000.0),
+            ProjectorKind::DeepSeek41V => (true, MergeKind::Unfold, 10_000.0),
         };
         let patch_area = patch_size * patch_size * n_merge * n_merge;
         let (min_tok, max_tok) = match kind {
             ProjectorKind::Gemma4V | ProjectorKind::Gemma4Uv => (40, 280),
             ProjectorKind::Inkling2V => (1, 4096),
+            ProjectorKind::DeepSeek41V => (1, 1024),
             _ => (8, 4096),
         };
         // STRATA_IMAGE_MIN_TOKENS / STRATA_IMAGE_MAX_TOKENS set the image token budget, over the file's own limits.
@@ -235,16 +238,37 @@ pub fn is_mmproj(path: &Path) -> bool {
 /// Find `mmproj*.gguf` next to a text model: the first one (by name) that opens as a projector this build
 /// knows. A file that does not (another model's projector, such as a `pixtral` one) is skipped with a
 /// warning, so a text-only run is not stopped by it; `--mmproj` still names a file explicitly.
+/// With none there, the parent folder is tried (Hugging Face layouts keep the shards in a quant subfolder and the
+/// projector one level up), and its projector is taken only when it is the one file there that opens and, when the
+/// model says its width, gives that width (a shared models folder can hold another model's projector).
 pub fn find_sibling(model: &Path) -> Option<std::path::PathBuf> {
     let dir = model.parent()?;
-    let mut found: Vec<_> = std::fs::read_dir(dir).ok()?.filter_map(|e| e.ok().map(|e| e.path()))
+    let clip = |p: &std::path::PathBuf| match Gguf::head(p).and_then(|g| ClipModel::of(g, p)) {
+        Ok(c) => Some(c.cfg),
+        Err(e) => { crate::say!("note: skipping {}: {e:#}", p.display()); None }
+    };
+    if let Some(p) = mmproj_files(dir).into_iter().find(|p| clip(p).is_some()) { return Some(p); }
+    let up = dir.parent().map(|p| if p.as_os_str().is_empty() { Path::new(".") } else { p })?;
+    let files = mmproj_files(up);
+    if files.is_empty() { return None; }
+    let n_embd = Gguf::head(model).ok().and_then(|g| {
+        let arch = g.meta.get("general.architecture")?.as_str()?.to_string();
+        g.meta.get(&format!("{arch}.embedding_length"))?.as_u64()
+    });
+    let mut found: Vec<_> = files.into_iter()
+        .filter(|p| clip(p).is_some_and(|c| n_embd.is_none_or(|n| c.projection_dim as u64 == n)))
+        .collect();
+    if found.len() == 1 { found.pop() } else { None }
+}
+
+/// The `mmproj*.gguf` files in `dir`, by name.
+fn mmproj_files(dir: &Path) -> Vec<std::path::PathBuf> {
+    let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
+    let mut found: Vec<_> = rd.filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("gguf")) && is_mmproj(p))
         .collect();
     found.sort();
-    found.into_iter().find(|p| match Gguf::head(p).and_then(|g| ClipModel::of(g, p)) {
-        Ok(_) => true,
-        Err(e) => { crate::say!("note: skipping {}: {e:#}", p.display()); false }
-    })
+    found
 }
 
 /// A text model GGUF that also carries a vision tower: `clip.vision.*` metadata under a non-clip architecture.

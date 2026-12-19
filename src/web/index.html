@@ -2731,8 +2731,8 @@ for (const id of Object.keys(EO)) {
 }
 
 function showProfile() {
-  const current = profileDraft(), inherited = editingProfile ? { ...profileDefaults, ...commonProfile } : profileDefaults;
   const model = known.find(m => m.id === (editingProfile || known.find(m => m.loaded)?.id));
+  const current = profileDraft(), inherited = editingProfile ? { ...(model?.profile_defaults ?? profileDefaults), ...commonProfile } : profileDefaults;
   for (const [id, key] of Object.entries(EO)) {
     const field = $(id), check = overrideBoxes[id], own = Object.hasOwn(current, key);
     check.checked = own;
