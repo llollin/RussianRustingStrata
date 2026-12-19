@@ -325,6 +325,8 @@ const russian = {
   'Chats (kept on the server\'s disk)': 'Чаты (сохраняются на диске сервера)',
   'Running on the CPU: only context and CPU threads apply.': 'При работе на CPU применяются только размер контекста и число потоков.',
   'recommended': 'рекомендуется',
+  'Saved calibration for this device selection': 'Сохранённая калибровка для выбранных устройств',
+  'calibrated': 'откалибровано',
   'Writing ({replies}), {tokens} tokens': 'Генерация ({replies}), токенов: {tokens}',
   'Runs on': 'Вычисления на',
   'Processor': 'Процессор',
