@@ -2170,7 +2170,7 @@ enum Cmd {
     /// usage.json next to the default models folder; delete that file to start again.
     #[command(alias = "statistics")]
     Stats,
-    /// Replace this binary with the newest GitHub release (Linux and Windows x86_64). The old one is kept as
+    /// Replace this binary with the newest RussianRustingStrata release (Linux and Windows x86_64, macOS arm64). The old one is kept as
     /// `<name>.old`.
     Update {
         /// Only say whether a newer release is out.
@@ -2746,6 +2746,20 @@ fn verbose_is_known_before_loading_a_model() {
     assert!(!verbose_requested(&cli_command().try_get_matches_from(["rustingstrata", "serve"]).unwrap()));
 }
 
+fn explicit_device(m: &clap::ArgMatches) -> bool {
+    m.subcommand().is_some_and(|(_, sm)| sm.try_contains_id("device").unwrap_or(false)
+        && sm.value_source("device") == Some(clap::parser::ValueSource::CommandLine))
+}
+
+#[test]
+fn only_engine_commands_can_select_a_device() {
+    for (args, expected) in [(vec!["update", "--check"], false), (vec!["stats"], false),
+        (vec!["serve"], false), (vec!["serve", "--device", "0"], true)] {
+        let m = cli_command().try_get_matches_from(std::iter::once("rustingstrata").chain(args)).unwrap();
+        assert_eq!(explicit_device(&m), expected);
+    }
+}
+
 fn start() -> anyhow::Result<()> {
     let (args, router) = expand_router(std::env::args_os().collect())?;
     if let Some(r) = router { let _ = ROUTER.set(r); }
@@ -2758,7 +2772,7 @@ fn start() -> anyhow::Result<()> {
         && sm.value_source("ctx") == Some(clap::parser::ValueSource::CommandLine) {
         rusting_strata::CTX.store(n, std::sync::atomic::Ordering::Relaxed);
     }
-    if let Some((_, sm)) = m.subcommand() && sm.value_source("device") == Some(clap::parser::ValueSource::CommandLine) {
+    if explicit_device(&m) {
         DEVICE_GIVEN.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     // Read by `Gguf::open`, which every command calls before it looks at its engine flags.

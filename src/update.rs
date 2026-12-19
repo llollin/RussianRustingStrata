@@ -5,13 +5,15 @@ use anyhow::{Context, bail, ensure};
 use std::io::{Read, Write};
 use std::time::Duration;
 
-const LATEST: &str = "https://api.github.com/repos/RustingStudio/RustingStrata/releases/latest";
+const LATEST: &str = "https://api.github.com/repos/llollin/RussianRustingStrata/releases/latest";
 
 /// The release asset for this platform, as the release workflow names it.
 const ASSET: Option<&str> = if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
     Some("rustingstrata-linux-x86_64")
 } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
     Some("rustingstrata-windows-x86_64.exe")
+} else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+    Some("rustingstrata-macos-arm64")
 } else {
     None
 };
@@ -22,19 +24,32 @@ fn agent(whole: Duration) -> ureq::Agent {
         .timeout_per_read(s).timeout_global(Some(whole)).user_agent("rustingstrata-update").build().into()
 }
 
-/// "v1.2.10" or "1.2.10" as numbers, so 1.2.10 is newer than 1.2.9.
-fn version(s: &str) -> Option<Vec<u64>> { s.trim_start_matches('v').split('.').map(|p| p.parse().ok()).collect() }
+/// Compare the upstream version first, then the numeric fork revision.
+fn version(s: &str) -> Option<(u64, u64, u64, u64)> {
+    let s = s.strip_prefix('v').unwrap_or(s);
+    let (base, revision) = s.split_once("-ru.").unwrap_or((s, "0"));
+    let mut parts = base.split('.');
+    let result = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?, parts.next()?.parse().ok()?, revision.parse().ok()?);
+    parts.next().is_none().then_some(result)
+}
 
 fn newer(tag: &str, have: &str) -> bool { matches!((version(tag), version(have)), (Some(a), Some(b)) if a > b) }
 
 /// The latest release's tag, with the download URL and size of this platform's binary if it has one.
-fn latest(whole: Duration) -> anyhow::Result<(String, Option<(String, u64)>)> {
+struct Asset { url: String, size: u64, digest: String }
+
+fn latest(whole: Duration) -> anyhow::Result<(String, Option<Asset>)> {
     let mut r = agent(whole).get(LATEST).header("Accept", "application/vnd.github+json").call()
         .context("ask GitHub for the latest release")?;
     let v: serde_json::Value = serde_json::from_str(&r.body_mut().read_to_string()?)?;
     let tag = v["tag_name"].as_str().context("the release has no tag")?.to_string();
+    ensure!(version(&tag).is_some(), "unrecognized release tag {tag}");
     let asset = v["assets"].as_array().into_iter().flatten().find(|a| Some(a["name"].as_str().unwrap_or("")) == ASSET)
-        .and_then(|a| Some((a["browser_download_url"].as_str()?.to_string(), a["size"].as_u64()?)));
+        .and_then(|a| Some(Asset {
+            url: a["browser_download_url"].as_str()?.to_string(),
+            size: a["size"].as_u64()?,
+            digest: a["digest"].as_str()?.strip_prefix("sha256:")?.to_owned(),
+        }));
     Ok((tag, asset))
 }
 
@@ -73,7 +88,7 @@ pub fn run(check: bool) -> anyhow::Result<()> {
     let have = env!("CARGO_PKG_VERSION");
     let (tag, asset) = latest(Duration::from_secs(60))?;
     if !newer(&tag, have) {
-        crate::say!("RustingStrata {have} is the newest release");
+        crate::say!("RussianRustingStrata {have}: no newer release (latest: {tag})");
         return Ok(());
     }
     if check {
@@ -85,11 +100,13 @@ pub fn run(check: bool) -> anyhow::Result<()> {
         bail!("{} was installed by a package manager (on Arch: the AUR package rustingstrata-bin); update it with that, \
                so the package manager knows the new version", exe.display());
     }
-    let Some((url, size)) = asset else {
+    let Some(Asset { url, size, digest }) = asset else {
         bail!("release {tag} has no binary for this platform; build it from source or see \
-               https://github.com/RustingStudio/RustingStrata/releases");
+               https://github.com/llollin/RussianRustingStrata/releases");
     };
+    ensure!(size > 0 && digest.len() == 64, "invalid asset metadata");
     let (new, old) = (exe.with_extension("new"), exe.with_extension("old"));
+    let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
     let _ = std::fs::remove_file(&old);
     crate::say!("downloading RustingStrata {tag} ({:.1} MB)", size as f64 / 1e6);
     let r = agent(Duration::from_secs(1800)).get(&url).call().with_context(|| format!("download {url}"))?;
@@ -98,6 +115,7 @@ pub fn run(check: bool) -> anyhow::Result<()> {
     loop {
         let n = rd.read(&mut buf).context("download")?;
         if n == 0 { break; }
+        hash.update(&buf[..n]);
         out.write_all(&buf[..n])?;
         got += n as u64;
     }
@@ -105,6 +123,11 @@ pub fn run(check: bool) -> anyhow::Result<()> {
     if got != size {
         let _ = std::fs::remove_file(&new);
         bail!("received {got} of {size} bytes; nothing was changed");
+    }
+    let actual: String = hash.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    if actual != digest {
+        let _ = std::fs::remove_file(&new);
+        bail!("SHA-256 mismatch for {tag}; the installed binary was not replaced");
     }
     #[cfg(unix)]
     {
@@ -127,6 +150,11 @@ mod tests {
 
     #[test]
     fn versions_compare_as_numbers() {
+        assert!(newer("v1.8.6-ru.10", "1.8.6-ru.2"));
+        assert!(newer("v1.8.7-ru.1", "1.8.6-ru.10"));
+        assert!(!newer("v1.8.6-ru.2", "1.8.6-ru.2"));
+        assert!(!newer("v1.8.6-ru.1", "1.8.6-ru.2"));
+        assert!(!newer("v1.8.6-ru.x", "1.8.6"));
         assert!(newer("v1.3.10", "1.3.9"));
         assert!(newer("v1.4.0", "1.3.4"));
         assert!(!newer("v1.3.4", "1.3.4"));

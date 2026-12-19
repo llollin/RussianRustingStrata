@@ -1,6 +1,6 @@
 # Installs the newest RustingStrata release for Windows x86_64 into %LOCALAPPDATA%\Programs\RustingStrata, adds that
 # folder to the user PATH and makes a Start menu shortcut that opens the chat page. No admin rights needed.
-#   irm https://raw.githubusercontent.com/RustingStudio/RustingStrata/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/llollin/RussianRustingStrata/main/install.ps1 | iex
 # Later updates: rustingstrata update
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'  # the progress bar makes Invoke-WebRequest many times slower on PowerShell 5
@@ -8,7 +8,7 @@ $ProgressPreference = 'SilentlyContinue'  # the progress bar makes Invoke-WebReq
 
 $dir = Join-Path $env:LOCALAPPDATA 'Programs\RustingStrata'
 $exe = Join-Path $dir 'rustingstrata.exe'
-$url = 'https://github.com/RustingStudio/RustingStrata/releases/latest/download/rustingstrata-windows-x86_64.exe'
+$url = 'https://github.com/llollin/RussianRustingStrata/releases/latest/download/rustingstrata-windows-x86_64.exe'
 New-Item -ItemType Directory -Force $dir | Out-Null
 Write-Host "downloading $url"
 Invoke-WebRequest -UseBasicParsing $url -OutFile "$exe.new"

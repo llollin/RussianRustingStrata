@@ -1,16 +1,16 @@
 #!/bin/sh
-# Installs the newest RustingStrata release for Linux x86_64 into ~/.local/bin (or $RUSTINGSTRATA_DIR):
-#   curl -fsSL https://raw.githubusercontent.com/RustingStudio/RustingStrata/main/install.sh | sh
+# Installs the newest RustingStrata release for Linux x86_64 or macOS arm64 into ~/.local/bin (or $RUSTINGSTRATA_DIR):
+#   curl -fsSL https://raw.githubusercontent.com/llollin/RussianRustingStrata/main/install.sh | sh
 # Later updates: rustingstrata update
 set -eu
 
-[ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] || {
-    echo "error: release binaries are for Linux and Windows x86_64; build from source on $(uname -s) $(uname -m):" >&2
-    echo "  https://github.com/RustingStudio/RustingStrata#install" >&2
-    exit 1
-}
+case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64) asset=rustingstrata-linux-x86_64 ;;
+    Darwin-arm64) asset=rustingstrata-macos-arm64 ;;
+    *) echo "Unsupported platform: $(uname -s) $(uname -m)" >&2; exit 1 ;;
+esac
 dir=${RUSTINGSTRATA_DIR:-$HOME/.local/bin}
-url=https://github.com/RustingStudio/RustingStrata/releases/latest/download/rustingstrata-linux-x86_64
+url=https://github.com/llollin/RussianRustingStrata/releases/latest/download/$asset
 mkdir -p "$dir"
 echo "downloading $url"
 if command -v curl >/dev/null; then

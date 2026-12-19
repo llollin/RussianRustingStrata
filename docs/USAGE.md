@@ -40,7 +40,9 @@ so you can copy it.
 | `--graph` | off | Adds Braille graphs of prefill and decode speed. Requires `--pretty`. |
 | `--status-interval T` | `500ms` with `--pretty`, else `2s` | `100ms` through `5s`. Or `STRATA_STATUS_INTERVAL`; the flag wins. |
 
-`update` works on Linux and Windows x86_64. The old binary stays as `rustingstrata.old` until the next update. A
+`update` checks RussianRustingStrata releases on Linux and Windows x86_64 and macOS arm64.
+It verifies the downloaded binary's size and SHA-256 before replacing it.
+The old binary stays as `rustingstrata.old` until the next update. A
 source build is replaced by the release build. A binary under `/usr/` or `/opt/` (the AUR package
 `rustingstrata-bin`) or in winget's or Scoop's folders is left alone: use the package manager.
 
@@ -64,6 +66,9 @@ The routes are `GET /api/chats` (`?q=` searches), `GET /api/chat?id=`, `POST /ap
 
 Empty sampler fields in the settings leave the server's flags in effect. `#selftest` after the address runs the page's
 checks.
+
+Drop images or UTF-8 text files onto the message box, or use Attach. Images appear as previews (up to four).
+Text files (up to 256 KiB per selection) are inserted at the cursor for review before sending.
 
 Settings → Load profiles saves common defaults and individual overrides in `model-profiles.json` in the server's
 data directory. Select a model, or use its settings button in the model list. Check Override for each value to save.

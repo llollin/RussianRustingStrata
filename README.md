@@ -10,7 +10,7 @@ Supported models: Qwen3, Qwen3-Next, Qwen3.5/3.6, Qwen3.8-Flash-Next, Qwen4-35B-
 DeepSeek-V4.1-Flash, GLM-5.3-Flash, Hy4-flash, Inkling 2 Mini, Kolibri 1.1, GigaChat 4, NemoChonk Nano and Ternary Bonsai 2. The GGUF
 types and the notes for each model are in [docs/MODELS.md](docs/MODELS.md).
 
-Version 1.8.6.
+RussianRustingStrata 1.8.6-ru.2, based on RustingStrata by Vasyl Trefilov.
 
 ## Numbers
 
@@ -46,21 +46,21 @@ The method, Vulkan, the other models and the quality checks are in [docs/BENCHMA
 
 ```powershell
 # Windows: installs to %LOCALAPPDATA%\Programs\RustingStrata, adds it to PATH, makes a Start menu entry
-irm https://raw.githubusercontent.com/RustingStudio/RustingStrata/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/llollin/RussianRustingStrata/main/install.ps1 | iex
 ```
 
 ```bash
-# Linux x86_64: installs to ~/.local/bin
-curl -fsSL https://raw.githubusercontent.com/RustingStudio/RustingStrata/main/install.sh | sh
+# Linux x86_64 and macOS arm64: installs to ~/.local/bin
+curl -fsSL https://raw.githubusercontent.com/llollin/RussianRustingStrata/main/install.sh | sh
 
-# Arch Linux (AUR)
+# Original upstream version only (Arch Linux AUR)
 yay -S rustingstrata-bin
 
 # From source (Rust 2024 edition; on Windows install the Visual Studio C++ Build Tools first)
 cargo build --release    # the binary is target/release/rustingstrata
 ```
 
-Binaries are also on the [releases page](https://github.com/RustingStudio/RustingStrata/releases).
+For users of v1.8.6-ru.1, install this fork manually once. The older updater points to upstream. Binaries are also on the [releases page](https://github.com/llollin/RussianRustingStrata/releases).
 
 `rustingstrata update` replaces the binary with the newest release. `rustingstrata update --check` only says whether
 one is out, and `serve` prints a line at start when one is. A binary from a package manager (the AUR package) is
